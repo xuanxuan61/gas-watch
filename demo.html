@@ -29,6 +29,7 @@
     table { width: 100%; border-collapse: collapse; background: #fff; font-size: 13px; border-radius: 8px; overflow: hidden; }
     td, th { border-bottom: 1px solid #eee; padding: 7px 8px; text-align: left; vertical-align: top; }
     th { background: #f7f7f7; }
+    #demoSound button { margin:0 6px 6px 0; padding:8px 12px; border-radius:8px; border:1px solid #bbb; background:#fff; font:inherit; cursor:pointer; }
     .note { color: #666; font-size: 13px; }
     a.back { color: #576b95; }
   </style>
@@ -51,6 +52,16 @@
       </div>
     </div>
 
+    <h2>试听提示音</h2>
+    <p class="note">浏览器要先点一下才能出声。点下面按钮会先响提示音，再播报对应链。</p>
+    <p id="demoSound">
+      <button type="button" data-k="BTC">BTC异动</button>
+      <button type="button" data-k="ETH">ETH异动</button>
+      <button type="button" data-k="XLAYER">OKB异动</button>
+      <button type="button" data-k="BASE">Base异动</button>
+      <button type="button" data-k="SOL">Solana异动</button>
+    </p>
+    <p class="note" id="soundState"></p>
     <h2>演示数据从哪来</h2>
     <table id="facts"></table>
     <p class="note" id="note"></p>
@@ -88,6 +99,31 @@
       ];
       document.getElementById("facts").innerHTML = facts.map(function (f) { return "<tr><th style=\"width:38%\">" + f[0] + "</th><td>" + f[1] + "</td></tr>"; }).join("");
     }).catch(function () {});
+    (function () {
+      var voice = { BTC: 'BTC异动', ETH: 'ETH异动', XLAYER: 'OKB异动', BASE: 'Base异动', SOL: 'Solana异动' };
+      var ctx = null;
+      function beep() {
+        try {
+          ctx = ctx || new (window.AudioContext || window.webkitAudioContext)();
+          if (ctx.state === 'suspended') ctx.resume();
+          var t0 = ctx.currentTime;
+          [0, 0.22].forEach(function (dt) {
+            var o = ctx.createOscillator(), g = ctx.createGain();
+            o.frequency.value = 880;
+            g.gain.setValueAtTime(0.0001, t0 + dt); g.gain.exponentialRampToValueAtTime(0.3, t0 + dt + 0.02); g.gain.exponentialRampToValueAtTime(0.0001, t0 + dt + 0.18);
+            o.connect(g); g.connect(ctx.destination); o.start(t0 + dt); o.stop(t0 + dt + 0.2);
+          });
+        } catch (e) {}
+      }
+      document.getElementById('demoSound').addEventListener('click', function (ev) {
+        var k = ev.target && ev.target.getAttribute('data-k');
+        if (!k) return;
+        beep();
+        var ok = 'speechSynthesis' in window;
+        if (ok) { var u = new SpeechSynthesisUtterance(voice[k]); u.lang = 'zh-CN'; setTimeout(function () { speechSynthesis.speak(u); }, 500); }
+        document.getElementById('soundState').textContent = '已触发：提示音 + 播报「' + voice[k] + '」' + (ok ? '' : '（此浏览器不支持语音合成，只能听到提示音）') + '。这是演示，不是真实告警。';
+      });
+    })();
   </script>
 </body>
 </html>

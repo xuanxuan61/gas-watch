@@ -40,6 +40,8 @@
     <h1>gas异常监测</h1>
     <p class="sub">监测 BTC / ETH 主网 / OKB 主网（X Layer）/ Base 主网 / Solana 主网的手续费异动，并尝试归因到热门合约。纯静态站点 + GitHub Actions，不消耗 AI token。</p>
     <div class="meta" id="meta">加载中…</div>
+    <div class="note" id="live">页面实时检测准备中…</div>
+    <p><button id="soundBtn" type="button" style="padding:8px 14px;border-radius:8px;border:1px solid #3a3b44;background:#22232a;color:#ececec;font:inherit;cursor:pointer">开启提示音</button> <span class="sub">点一下后，新异动会响提示音并播报「BTC异动」「ETH异动」「OKB异动」「Base异动」「Solana异动」。同一条异动不会每 30 秒重复播。</span></p>
     <div class="err" id="err"></div>
     <div class="grid" id="cards"></div>
     <p class="sub"><a href="./demo.html" style="color:#8fb3ff">查看演示：突然出现异动时告警会怎么显示（演示，不是真实告警）</a></p>
@@ -50,6 +52,6 @@
     <h2>能力边界</h2>
     <div class="lim" id="lim"></div>
   </main>
-  <script src="./app.js"></script>
+  <script src="./live.js"></script>
 </body>
 </html>

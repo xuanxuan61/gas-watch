@@ -46,3 +46,11 @@ FORCE_ATTRIBUTION=1 node scripts/monitor.mjs
 ## Actions 额度
 
 公开仓库的 GitHub Actions 对免费账号基本够用。每 5 分钟一次约 288 次/天；单次通常不到 1 分钟。
+
+## 30 秒实时检测与提示音
+
+网页打开时，浏览器每 30 秒直接请求公开接口（mempool.space、publicnode、Base、X Layer、Solana publicnode），在页面里判断异动。只在页面打开时生效，关掉页面就不会每 30 秒查。GitHub Actions 保留为页面没打开时的慢速记录（计划每 5 分钟，可能延迟）。
+
+点「开启提示音」后，新异动会响提示音并按链播报：BTC异动 / ETH异动 / OKB异动 / Base异动 / Solana异动。同一条异动持续期间不重复播报。
+
+Solana 官方 RPC api.mainnet-beta.solana.com 对带网页 Origin 的请求返回 403，所以浏览器端改用 solana-rpc.publicnode.com。
