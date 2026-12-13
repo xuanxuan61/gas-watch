@@ -1,9 +1,13 @@
 # gas-watch
 
+监测链：BTC、Ethereum 主网、OKB 主网（X Layer）、Base 主网、Solana 主网。
+
+演示页（演示，不是真实告警）：https://xuanxuan61.github.io/gas-watch/demo.html
+
 监测 **BTC / Ethereum 主网 / OKB 主网（X Layer）** 的 gas / 手续费异动，并在异动时尝试归因到近期区块里最耗 gas 的合约。
 
 - 静态站：GitHub Pages
-- 定时任务：GitHub Actions（约每 15 分钟）
+- 定时任务：GitHub Actions（约每 5 分钟）
 - **不消耗** Grok / AI token；只用公开 RPC 与 mempool.space
 
 ## 在线页面
@@ -41,4 +45,4 @@ FORCE_ATTRIBUTION=1 node scripts/monitor.mjs
 
 ## Actions 额度
 
-公开仓库的 GitHub Actions 对免费账号基本够用。每 15 分钟一次约 96 次/天；单次通常不到 1 分钟。
+公开仓库的 GitHub Actions 对免费账号基本够用。每 5 分钟一次约 288 次/天；单次通常不到 1 分钟。

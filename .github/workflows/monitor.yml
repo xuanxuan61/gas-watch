@@ -2,7 +2,7 @@ name: gas-watch monitor
 
 on:
   schedule:
-    - cron: "*/15 * * * *"
+    - cron: "*/5 * * * *"
   workflow_dispatch:
     inputs:
       force_attribution:

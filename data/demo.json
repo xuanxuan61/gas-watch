@@ -1,0 +1,12 @@
+{
+  "demo": true,
+  "note": "演示，不是真实告警",
+  "replayEndBlock": 26622745,
+  "detectedProject": "ChatEVM（CHATEVM）",
+  "detectedSupply": "已铸造/当前供应 10000（1W）",
+  "detectedMintSite": "未找到 mint 网站",
+  "contract": "0x84cfff976d10ab1aeb73af9bc41f0f6d0fe2264a",
+  "summary": "近 6 个区块（至 26622745）检测到 ChatEVM（CHATEVM） 的铸造事件 50 次、8 笔交易，相关交易消耗约 104,535,711 gas（约占这些区块交易 gas 的 53.6%）；交易直接调用的合约：0xfd9a…db97、0x510f…db5b、0xe321…a66a，调用方法 selector 0x61f06894。",
+  "screenshotSite": "https://chatevm.abxfs.app",
+  "screenshotSiteSource": "来自轩轩截图，仅用于演示样式；脚本未能从链上元数据找到该网站"
+}

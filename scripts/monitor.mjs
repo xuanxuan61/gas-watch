@@ -6,6 +6,8 @@
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import * as ID from "./identify.mjs";
+import * as SOL from "./solana.mjs";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(__dirname, "..");
@@ -15,6 +17,11 @@ const ETH_RPCS = [
   "https://eth.drpc.org",
   "https://ethereum-rpc.publicnode.com",
   "https://rpc.mevblocker.io",
+];
+const BASE_RPCS = [
+  "https://mainnet.base.org",
+  "https://base-rpc.publicnode.com",
+  "https://base.drpc.org",
 ];
 const XLAYER_RPCS = [
   "https://rpc.xlayer.tech",
@@ -42,7 +49,7 @@ const MINT_SELECTORS = {
   "0x23b872dd": "transferFrom(address,address,uint256)",
 };
 
-const HISTORY_MAX = 96;
+const HISTORY_MAX = 288;
 const ALERTS_MAX = 50;
 
 function nowShanghai() {
@@ -72,6 +79,12 @@ async function fetchJson(url, opts = {}) {
   });
   if (!res.ok) throw new Error(url + " HTTP " + res.status);
   return res.json();
+}
+
+async function fetchText(url) {
+  const res = await fetch(url, { headers: { "User-Agent": "gas-watch/1.0 (+https://github.com/xuanxuan61/gas-watch)" } });
+  if (!res.ok) throw new Error(url + " HTTP " + res.status);
+  return res.text();
 }
 
 async function rpcCall(urls, method, params) {
@@ -237,100 +250,126 @@ function shortAddr(a) {
   return a.slice(0, 6) + "…" + a.slice(-4);
 }
 
-async function attributeEvm(rpcs, explorerAddr, blocksToScan = 3) {
-  const latest = await rpcCall(rpcs, "eth_blockNumber", []);
-  const latestNum = hexToInt(latest.result);
-  const gasByTo = new Map();
-  const txCountByTo = new Map();
-  const selectorByTo = new Map();
-  const sampleTxByTo = new Map();
+const LP_RE = /positions?|liquidity|deposit|slipstream/i;
 
-  for (let i = 0; i < blocksToScan; i++) {
-    const num = "0x" + (latestNum - i).toString(16);
-    let block, receipts;
-    try {
-      const b = await rpcCall(rpcs, "eth_getBlockByNumber", [num, true]);
-      block = b.result;
-      const r = await rpcCall(rpcs, "eth_getBlockReceipts", [num]);
-      receipts = r.result;
-    } catch {
-      continue;
-    }
-    if (!block || !receipts) continue;
-    const txByHash = new Map(block.transactions.map((t) => [t.hash, t]));
-    for (const rc of receipts) {
-      const to = rc.to ? rc.to.toLowerCase() : "CREATE";
-      const used = hexToInt(rc.gasUsed);
-      gasByTo.set(to, (gasByTo.get(to) || 0) + used);
-      txCountByTo.set(to, (txCountByTo.get(to) || 0) + 1);
-      const tx = txByHash.get(rc.transactionHash);
-      if (tx && tx.input && tx.input.length >= 10) {
-        const sel = tx.input.slice(0, 10).toLowerCase();
-        if (!selectorByTo.has(to)) selectorByTo.set(to, new Map());
-        const m = selectorByTo.get(to);
-        m.set(sel, (m.get(sel) || 0) + 1);
-        if (!sampleTxByTo.has(to)) sampleTxByTo.set(to, tx.hash);
-      }
-    }
+async function attributeEvm(rpcs, explorerAddr, blocksToScan, chainId, endBlockOverride) {
+  const caller = ID.makeCaller(rpcs, fetchJson);
+  const latestNum = endBlockOverride || Number(ID.hexToBig(await caller.rpc('eth_blockNumber', [])));
+  const scan = await ID.scanBlocks(caller, { endBlock: latestNum, count: blocksToScan, chainId });
+
+  const idCache = new Map();
+  async function ident(addr) {
+    if (!idCache.has(addr)) idCache.set(addr, await ID.identifyContract(caller, addr, { fetchText, fetchJson, chainId }));
+    return idCache.get(addr);
+  }
+  const isLp = (id) => !!(id && (LP_RE.test(id.name || '') || LP_RE.test(id.symbol || '') || /liquidity position/i.test(id.description || '')));
+
+  const mintCandidates = [];
+  const skipped = [];
+  for (const c of scan.collections.slice(0, 6)) {
+    const id = await ident(c.address);
+    if (c.infra || id.infra) { skipped.push({ address: c.address, why: '基础设施 ' + (c.infra || id.infra) }); continue; }
+    if (isLp(id)) { skipped.push({ address: c.address, why: '流动性仓位 NFT：' + (id.name || id.symbol) }); continue; }
+    if (id.standard === 'ERC-20') { skipped.push({ address: c.address, why: 'ERC-20' }); continue; }
+    mintCandidates.push({ c, id });
   }
 
-  const ranked = [...gasByTo.entries()]
-    .map(([to, gasUsed]) => {
-      const sels = [...(selectorByTo.get(to) || new Map()).entries()].sort((a, b) => b[1] - a[1]);
-      const topSel = sels[0]?.[0];
-      let method = topSel ? MINT_SELECTORS[topSel] || ("selector " + topSel) : "未知方法";
-      if (to === "CREATE") method = "合约创建 (CREATE)";
-      const known = topSel ? MINT_SELECTORS[topSel] : "";
-      const mintLike = !!(known && /mint|claim/i.test(known));
-      return {
-        address: to,
-        gasUsed,
-        txCount: txCountByTo.get(to) || 0,
-        topSelector: topSel || null,
-        method,
-        mintLike,
-        sampleTx: sampleTxByTo.get(to) || null,
-        explorer: to === "CREATE" ? null : explorerAddr.replace("{addr}", to),
-      };
-    })
-    .sort((a, b) => b.gasUsed - a.gasUsed)
-    .slice(0, 8);
+  const base = {
+    scannedBlocks: scan.scanned,
+    endBlock: latestNum,
+    skipped,
+    topContracts: scan.targets.slice(0, 6),
+    mintCollections: scan.collections.slice(0, 6),
+  };
 
-  const top = ranked[0] || null;
+  if (mintCandidates.length) {
+    const { c, id } = mintCandidates[0];
+    const projectName = id.name ? id.name + (id.symbol && id.symbol !== id.name ? '（' + id.symbol + '）' : '') : null;
+    let supply = ID.formatSupply(id);
+    if (!supply && id.description) {
+      const m = /([\d][\d,]{2,})\s*(?:tokens|枚|个)/i.exec(id.description);
+      if (m) supply = '总量 ' + m[1].replace(/,/g, '') + '（来自链上元数据描述）';
+    }
+    const callers = c.calledContracts.slice(0, 3).map((x) => shortAddr(x.address)).join('、');
+    const share = scan.totalGas ? ((c.gasUsed / scan.totalGas) * 100).toFixed(1) : '?';
+    const summary =
+      '近 ' + scan.scanned + ' 个区块（至 ' + latestNum + '）检测到 ' + (projectName || '未命名合约 ' + shortAddr(c.address)) +
+      ' 的铸造事件 ' + c.minted + ' 次、' + c.txCount + ' 笔交易，相关交易消耗约 ' + c.gasUsed.toLocaleString('en-US') +
+      ' gas（约占这些区块交易 gas 的 ' + share + '%）；交易直接调用的合约：' + callers +
+      (c.topSelector ? '，调用方法 ' + ID.methodLabel(c.topSelector) : '') + '。';
+    return {
+      ...base,
+      top: { address: c.address, explorer: explorerAddr.replace('{addr}', c.address), method: ID.methodLabel(c.topSelector), mintLike: true },
+      kind: 'mint',
+      identity: id,
+      projectName,
+      supplyHint: supply,
+      mintSite: id.website || null,
+      mintSiteNote: id.website ? '来自 ' + id.websiteField : '未找到 mint 网站（链上元数据 contractURI/tokenURI 与已验证源码中没有明确官网）',
+      description: id.description,
+      summary,
+    };
+  }
+
+  const nonInfra = scan.targets.filter((x) => !x.infra && x.address !== 'CREATE');
+  const mintSel = nonInfra.filter((x) => x.mintSelector);
+  const pick = mintSel[0] || nonInfra[0] || null;
+  if (!pick) {
+    const infraTop = scan.targets[0];
+    return {
+      ...base,
+      top: infraTop ? { address: infraTop.address, explorer: explorerAddr.replace('{addr}', infraTop.address), method: infraTop.method, mintLike: false } : null,
+      kind: 'none', projectName: null, supplyHint: null, mintSite: null, mintSiteNote: '未找到 mint 网站',
+      summary: '近 ' + scan.scanned + ' 个区块没有发现 NFT 铸造事件；耗 gas 最多的是基础设施合约' + (infraTop ? '（' + (infraTop.infra || shortAddr(infraTop.address)) + '）' : '') + '，未能归因到具体 mint 项目。',
+    };
+  }
+  const id = await ident(pick.address);
+  const nm = id.name ? id.name + (id.symbol && id.symbol !== id.name ? '（' + id.symbol + '）' : '') : null;
+  const infraLike = id.standard === 'ERC-20';
   return {
-    scannedBlocks: blocksToScan,
-    topContracts: ranked,
-    top,
-    projectName: null,
-    supplyHint: null,
-    mintSite: null,
-    mintSiteNote: "未找到 mint 网站（免费公开接口无法可靠解析项目官网/铸造页，禁止编造）",
-    summary: top
-      ? ("近 " + blocksToScan + " 个区块中，合约 " + shortAddr(top.address) + " 消耗 gas 最多（约 " + top.gasUsed.toLocaleString() + " gas，" + top.txCount + " 笔），方法像 " + top.method)
-      : "未能从近期区块归因到具体合约",
+    ...base,
+    top: { address: pick.address, explorer: explorerAddr.replace('{addr}', pick.address), method: pick.method, mintLike: !!mintSel[0] },
+    kind: mintSel[0] ? 'mint-selector' : 'gas-top',
+    identity: id,
+    projectName: infraLike ? null : nm,
+    supplyHint: infraLike ? null : ID.formatSupply(id),
+    mintSite: infraLike ? null : id.website || null,
+    mintSiteNote: !infraLike && id.website ? '来自 ' + id.websiteField : '未找到 mint 网站',
+    summary:
+      '近 ' + scan.scanned + ' 个区块没有发现 NFT 铸造事件。' +
+      (mintSel[0] ? '调用方法像 mint/claim 的合约：' : '耗 gas 最多的非基础设施合约：') +
+      (nm || shortAddr(pick.address)) + ' ' + shortAddr(pick.address) + '，' + pick.txCount + ' 笔，约 ' + pick.gasUsed.toLocaleString('en-US') + ' gas，方法 ' + pick.method +
+      (infraLike ? '。该合约是 ERC-20，不作为 mint 项目。' : '。'),
   };
 }
 
 async function attributeBtc(reading) {
+  let scan = null;
+  try { scan = await ID.scanBtcBlocks(fetchText, fetchJson, 3); } catch (e) { scan = null; }
+  const note = 'BTC 没有 mint 网站概念；铭文/符文项目通常没有可从链上确认的官网，因此不给 mint 网站。';
+  if (!scan) {
+    return { projectName: null, supplyHint: null, mintSite: null, mintSiteNote: note, summary: '当前最快 ' + reading.gas + ' sat/vB。BTC 区块扫描失败，无法判断铭文/符文聚集。', topContracts: [], top: null, scannedBlocks: 0 };
+  }
+  const feeShare = (x) => (scan.totalFees ? ((x / scan.totalFees) * 100).toFixed(1) + '%' : '?');
+  const names = Object.entries(scan.names).sort((a, b) => b[1] - a[1]).slice(0, 3);
+  const heights = scan.blocks.map((b) => b.height).join('、');
+  const parts = [];
+  parts.push('最近 ' + scan.blocks.length + ' 个区块（' + heights + '）共 ' + scan.txCount + ' 笔交易');
+  parts.push('铭文交易 ' + scan.inscriptions + ' 笔（手续费占比 ' + feeShare(scan.inscriptionFees) + '）');
+  const ids = Object.entries(scan.runeMintIds || {}).sort((a, b) => b[1] - a[1]);
+  parts.push('含符文协议输出的交易 ' + scan.runeStones + ' 笔（手续费占比 ' + feeShare(scan.runeFees) + '），其中符文铸造 ' + scan.runeMints + ' 笔（铸造手续费占比 ' + feeShare(scan.runeMintFees || 0) + '）' + (scan.runeEtchings ? '，符文蚀刻 ' + scan.runeEtchings + ' 笔' : ''));
+  if (ids.length) parts.push('铸造标记里出现最多的符文 ID 字段 ' + ids[0][0] + ' 共 ' + ids[0][1] + ' 笔' + (Number(ids[0][0].split(':')[0]) < 840000 ? '（该 ID 早于符文启用高度 840000，含义不明，不当作项目名）' : '') + (ids.length > 1 ? '，其次 ' + ids[1][0] + ' 共 ' + ids[1][1] + ' 笔' : ''));
+  if (names.length) parts.push('铭文铸造/部署内容里出现的名称：' + names.map(([k, v]) => k + '×' + v).join('、'));
+  if (scan.runeMints > 0) parts.push('符文名称无法从免费公开接口解析');
+  let topName = null;
+  if (names.length && names[0][1] >= 3 && scan.inscriptionFees > (scan.runeMintFees || 0)) topName = names[0][0].split(':').slice(1).join(':') + '（铭文）';
+  else if (ids.length && Number(ids[0][0].split(':')[0]) >= 840000 && ids[0][1] >= 20 && ids[0][1] >= scan.runeMints * 0.5 && (scan.runeMintFees || 0) >= scan.totalFees * 0.3) topName = '符文 ID ' + ids[0][0] + '（名称无法解析）';
   return {
-    projectName: null,
-    supplyHint: null,
-    mintSite: null,
-    mintSiteNote: "BTC 手续费异动通常是全网 mempool 拥塞，无法像 EVM 那样归因到单一 mint 网站",
-    summary:
-      "当前最快 " +
-      reading.gas +
-      " sat/vB；下一区块约 " +
-      (reading.metrics.nextBlockTxCount ?? "?") +
-      " 笔，中位费约 " +
-      (reading.metrics.nextBlockMedianFee != null ? Number(reading.metrics.nextBlockMedianFee).toFixed(2) : "?") +
-      " sat/vB。Bitcoin 无智能合约 mint 归因。",
-    topContracts: [],
-    top: null,
-    scannedBlocks: 0,
+    projectName: topName, supplyHint: null, mintSite: null, mintSiteNote: note,
+    summary: '当前最快 ' + reading.gas + ' sat/vB。' + parts.join('；') + '。',
+    btcScan: scan, topContracts: [], top: null, scannedBlocks: scan.blocks.length,
   };
 }
-
 function buildAlert({ chainReading, spike, attribution, force = false }) {
   const top = attribution.top;
   return {
@@ -344,11 +383,13 @@ function buildAlert({ chainReading, spike, attribution, force = false }) {
     unit: chainReading.unit,
     baseline: spike.baseline,
     spikeReason: spike.reason,
-    project: attribution.projectName || (top ? "未知合约 " + shortAddr(top.address) : "未识别到具体项目"),
+    project: attribution.projectName || (top && top.address ? "未知合约 " + shortAddr(top.address) : "未识别到具体项目"),
     mintSite: attribution.mintSite || "未找到 mint 网站",
     oneLiner: attribution.summary,
     supply: attribution.supplyHint || "总量未知",
     explorer: top?.explorer || chainReading.explorer,
+    kind: attribution.kind || null,
+    description: attribution.description || null,
     contract: top?.address || null,
     method: top?.method || null,
     mintLike: top?.mintLike || false,
@@ -367,7 +408,8 @@ async function main() {
   const statusPath = path.join(DATA, "status.json");
   const alertsPath = path.join(DATA, "alerts.json");
 
-  const history = readJson(historyPath, { BTC: [], ETH: [], XLAYER: [] });
+  const history = readJson(historyPath, { BTC: [], ETH: [], XLAYER: [], BASE: [], SOL: [] });
+  for (const k of ["BTC", "ETH", "XLAYER", "BASE", "SOL"]) if (!Array.isArray(history[k])) history[k] = [];
   const alerts = readJson(alertsPath, { items: [] });
   const forceAttr = process.env.FORCE_ATTRIBUTION === "1";
 
@@ -420,6 +462,30 @@ async function main() {
     console.error("XLAYER fail", e);
   }
 
+
+  try {
+    readings.BASE = await readEvm({
+      name: "BASE",
+      label: "Base 主网",
+      rpcs: BASE_RPCS,
+      explorerTx: "https://basescan.org/",
+      explorerAddr: "https://basescan.org/address/{addr}",
+      native: "ETH",
+    });
+    console.log("BASE", readings.BASE.gas, "gwei util", readings.BASE.metrics.utilization);
+  } catch (e) {
+    errors.BASE = String(e.message || e);
+    console.error("BASE fail", e);
+  }
+
+  try {
+    readings.SOL = await SOL.readSolana({ blocks: 4 });
+    console.log("SOL priority fee p90", readings.SOL.gas, "lamports; tps", readings.SOL.metrics.nonVoteTps);
+  } catch (e) {
+    errors.SOL = String(e.message || e);
+    console.error("SOL fail", e);
+  }
+
   const newAlerts = [];
 
   if (readings.BTC) {
@@ -447,7 +513,7 @@ async function main() {
     }
     let attribution = null;
     if (spike.anomaly || forceAttr) {
-      attribution = await attributeEvm(ETH_RPCS, readings.ETH.explorerAddr, 4);
+      attribution = await attributeEvm(ETH_RPCS, readings.ETH.explorerAddr, Number(process.env.ATTRIBUTION_BLOCKS || 6), 1, process.env.REPLAY_ETH_BLOCK ? Number(process.env.REPLAY_ETH_BLOCK) : null);
       newAlerts.push(buildAlert({ chainReading: readings.ETH, spike, attribution, force: forceAttr && !spike.anomaly }));
     }
     history.ETH.push({ t: isoNow(), gas: readings.ETH.gas, metrics: readings.ETH.metrics });
@@ -480,12 +546,48 @@ async function main() {
     };
     let attribution = null;
     if (spike.anomaly || forceAttr) {
-      attribution = await attributeEvm(XLAYER_RPCS, readings.XLAYER.explorerAddr, 5);
+      attribution = await attributeEvm(XLAYER_RPCS, readings.XLAYER.explorerAddr, Number(process.env.ATTRIBUTION_BLOCKS_XLAYER || 30), 196, process.env.REPLAY_XLAYER_BLOCK ? Number(process.env.REPLAY_XLAYER_BLOCK) : null);
       newAlerts.push(buildAlert({ chainReading: readings.XLAYER, spike, attribution, force: forceAttr && !spike.anomaly }));
     }
     history.XLAYER.push({ t: isoNow(), gas: readings.XLAYER.gas, metrics: readings.XLAYER.metrics });
     readings.XLAYER.spike = spike;
     readings.XLAYER.attribution = attribution;
+  }
+
+
+  if (readings.BASE) {
+    const hist = history.BASE.map((h) => h.gas);
+    const spike = detectSpike(readings.BASE.gas, hist, { minAbs: 0.01, ratio: 2.5, absDelta: 0.02, minSamples: 4 });
+    if (readings.BASE.metrics.utilization != null && readings.BASE.metrics.utilization >= 0.8) {
+      const utilHist = history.BASE.map((h) => h.metrics?.utilization).filter((x) => x != null);
+      if (utilHist.length >= 4 && readings.BASE.metrics.utilization > median(utilHist) + 0.25) {
+        spike.anomaly = true;
+        spike.reason = (spike.reason && spike.reason !== "未触发阈值" ? spike.reason + "；" : "") + "区块利用率飙高";
+      }
+    }
+    let attribution = null;
+    if (spike.anomaly || forceAttr) {
+      attribution = await attributeEvm(BASE_RPCS, readings.BASE.explorerAddr, Number(process.env.ATTRIBUTION_BLOCKS_BASE || 15), 8453, process.env.REPLAY_BASE_BLOCK ? Number(process.env.REPLAY_BASE_BLOCK) : null);
+      newAlerts.push(buildAlert({ chainReading: readings.BASE, spike, attribution, force: forceAttr && !spike.anomaly }));
+    }
+    history.BASE.push({ t: isoNow(), gas: readings.BASE.gas, metrics: readings.BASE.metrics });
+    readings.BASE.spike = spike;
+    readings.BASE.attribution = attribution;
+  }
+
+  if (readings.SOL) {
+    const hist = history.SOL.map((h) => h.gas).filter((x) => x != null);
+    const spike = detectSpike(readings.SOL.gas ?? 0, hist, { minAbs: 20000, ratio: 3, absDelta: 50000, minSamples: 4 });
+    let attribution = null;
+    if (spike.anomaly || forceAttr) {
+      attribution = SOL.attributeSolana(readings.SOL);
+      newAlerts.push(buildAlert({ chainReading: readings.SOL, spike, attribution, force: forceAttr && !spike.anomaly }));
+    }
+    history.SOL.push({ t: isoNow(), gas: readings.SOL.gas, metrics: readings.SOL.metrics });
+    readings.SOL.spike = spike;
+    readings.SOL.attribution = attribution;
+    delete readings.SOL.programs;
+    if (attribution) readings.SOL.attribution = attribution;
   }
 
   for (const k of Object.keys(history)) {
@@ -508,11 +610,14 @@ async function main() {
       docs: "https://web3.okx.com/onchainos/dev-docs/xlayer/developer/build-on-xlayer/network-information",
     },
     limitations: [
-      "不消耗 Grok/AI token；全部用公开 RPC / mempool.space。",
-      "mint 网站与项目名/总量：免费接口无法可靠解析时一律写「未找到/未知」，绝不编造。",
-      "BTC 无法像 EVM 那样归因到单一 mint 合约。",
+      "不消耗 Grok/AI token；全部用公开 RPC、mempool.space、Sourcify。",
+      "项目名来自合约 name()/symbol()；铸造合约本身没有名字时，尝试 minter.token() 找到对应 NFT 合约。",
+      "mint 网站只在链上元数据（contractURI / tokenURI 的 external_url、website 等字段）或已验证源码里明确写出时才展示；很多项目（例如前端单独托管的）链上没有官网，这时写「未找到 mint 网站」。",
+      "归因优先看 NFT 铸造事件（从 0 地址转出），流动性仓位 NFT、USDT 等基础设施不会被标成 mint 项目；没有铸造事件时只能给出耗 gas 最多的合约，可信度较低。",
+      "BTC 能统计铭文/符文交易数量和手续费占比，铭文内容里能读出 BRC-20 tick 等名称；符文名称无法从免费公开接口解析。",
       "X Layer 的 eth_gasPrice 经常长期钉在约 0.02 gwei；异动更多看区块利用率。",
-      "归因基于异动时段附近若干区块的 gasUsed 聚合，是启发式，可能把基础设施合约（DEX 路由、MEV、跨链桥）排到前面。",
+      "Solana 没有 gas price：用最近几个区块里每笔交易实付优先费的 p90（lamports）作为异动信号，并记录非投票 TPS 作为拥堵参考。归因只到程序，通常不能确认项目名或 mint 网站。",
+      "Base 按 EVM 处理：看 gasPrice/baseFee 和区块利用率，异动时按近期区块的 NFT 铸造事件和耗 gas 合约归因。",
     ],
     chains: readings,
     errors,
