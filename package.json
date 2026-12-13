@@ -1,0 +1,8 @@
+{
+  "name": "gas-watch",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "monitor": "node scripts/monitor.mjs"
+  }
+}

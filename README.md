@@ -1,0 +1,44 @@
+# gas-watch
+
+监测 **BTC / Ethereum 主网 / OKB 主网（X Layer）** 的 gas / 手续费异动，并在异动时尝试归因到近期区块里最耗 gas 的合约。
+
+- 静态站：GitHub Pages
+- 定时任务：GitHub Actions（约每 15 分钟）
+- **不消耗** Grok / AI token；只用公开 RPC 与 mempool.space
+
+## 在线页面
+
+https://xuanxuan61.github.io/gas-watch/
+
+## OKB 主网选哪条链？
+
+选用 **X Layer**（chainId **196**，原生 gas 代币 **OKB**）。
+依据：https://web3.okx.com/onchainos/dev-docs/xlayer/developer/build-on-xlayer/network-information
+旧 OKX Chain（OKC）不是当前「OKB 主网 gas」的所指。
+
+## 异动怎么判？
+
+| 链 | 主信号 | 规则（启发式） |
+|---|---|---|
+| BTC | fastestFee sat/vB | 相对滚动中位数约 x2.5，且有绝对抬升 |
+| ETH | eth_gasPrice / baseFee，辅以利用率 | 相对中位数约 x2，或利用率飙高 |
+| X Layer | **优先区块利用率**，辅以 gasPrice | X Layer gasPrice 常年约 0.02 gwei，几乎不动 |
+
+基线来自仓库内 data/history.json（最多约 96 个点，约 24 小时 @15min）。
+
+## 归因与 mint 网站
+
+- EVM：扫描近几个区块的 receipt，按 to 地址聚合 gasUsed，看 input 前 4 字节是否像 mint/claim。
+- mint 网站 / 项目名 / 总量：免费公开接口无法可靠解析时，页面会写「未找到 mint 网站 / 未知」，绝不编造。
+- BTC：只能描述 mempool 拥塞，不能归因到单一 mint 站。
+
+## 本地跑一次
+
+```bash
+node scripts/monitor.mjs
+FORCE_ATTRIBUTION=1 node scripts/monitor.mjs
+```
+
+## Actions 额度
+
+公开仓库的 GitHub Actions 对免费账号基本够用。每 15 分钟一次约 96 次/天；单次通常不到 1 分钟。

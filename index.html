@@ -1,0 +1,54 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>gas异常监测</title>
+  <style>
+    :root { color-scheme: dark; --bg:#101114; --fg:#ececec; --muted:#9a9aa3; --line:#2a2b31; --card:#18191e; --accent:#8fb3ff; --danger:#ff6b6b; --ok:#3dd68c; --warn:#e6c15a; }
+    * { box-sizing: border-box; }
+    body { margin:0; font:14px/1.55 ui-sans-serif,system-ui,'PingFang SC','Noto Sans SC',sans-serif; background:var(--bg); color:var(--fg); }
+    main { max-width:920px; margin:0 auto; padding:28px 18px 80px; }
+    h1 { font-size:24px; font-weight:600; margin:0 0 6px; }
+    .sub,.meta { color:var(--muted); margin:0 0 16px; }
+    .meta a { color:var(--accent); }
+    .grid { display:grid; gap:12px; grid-template-columns:repeat(auto-fit,minmax(240px,1fr)); margin-bottom:22px; }
+    .card { border:1px solid var(--line); background:var(--card); border-radius:12px; padding:14px; }
+    .card .label { color:var(--muted); font-size:12px; }
+    .card .value { font-size:28px; font-weight:650; font-variant-numeric:tabular-nums; }
+    .card .unit { font-size:13px; color:var(--muted); margin-left:4px; }
+    .card .row { margin-top:8px; color:var(--muted); font-size:12px; }
+    .pill { display:inline-block; margin-top:8px; padding:2px 8px; border-radius:999px; font-size:12px; border:1px solid var(--line); }
+    .pill.ok { color:var(--ok); border-color:#244a36; background:#14241c; }
+    .pill.warn { color:var(--warn); border-color:#4a3d16; background:#221c10; }
+    .pill.bad { color:var(--danger); border-color:#5a2a2a; background:#2a1616; }
+    h2 { font-size:15px; font-weight:600; margin:26px 0 10px; }
+    .alert { border:1px solid #5a2a2a; background:#1a1214; border-radius:12px; padding:14px; margin:0 0 12px; }
+    .alert .head { display:flex; flex-wrap:wrap; gap:8px 12px; align-items:baseline; margin-bottom:6px; }
+    .alert .title { font-weight:700; color:var(--danger); }
+    .alert .site a { color:var(--accent); word-break:break-all; }
+    .alert .body { margin:6px 0; }
+    .alert .foot { color:var(--muted); font-size:12px; display:flex; flex-wrap:wrap; gap:8px 14px; }
+    .note,.lim { border:1px solid var(--line); background:var(--card); border-radius:12px; padding:12px 14px; color:var(--muted); margin:0 0 12px; }
+    .lim ul { margin:6px 0 0; padding-left:18px; }
+    .err { display:none; margin:0 0 16px; padding:10px 12px; border:1px solid #5a2a2a; background:#2a1616; color:var(--danger); border-radius:8px; }
+    .err.show { display:block; }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>gas异常监测</h1>
+    <p class="sub">监测 BTC / ETH 主网 / OKB 主网（X Layer）手续费异动，并尝试归因到热门合约。纯静态站点 + GitHub Actions，不消耗 AI token。</p>
+    <div class="meta" id="meta">加载中…</div>
+    <div class="err" id="err"></div>
+    <div class="grid" id="cards"></div>
+    <h2>最近告警</h2>
+    <div id="alerts"><div class="note">暂无告警。基线积累中时不会误报。</div></div>
+    <h2>OKB 主网说明</h2>
+    <div class="note" id="okb">加载中…</div>
+    <h2>能力边界</h2>
+    <div class="lim" id="lim"></div>
+  </main>
+  <script src="./app.js"></script>
+</body>
+</html>
