@@ -86,10 +86,16 @@
   function honeypotCacheFresh(entry) {
     if (!entry) return false;
     if (entry.honeypot) return true; // 一旦确认貔貅，长期有效
+    if (entry.source === 'unknown') return (Date.now() - (entry.t || 0)) < (entry.ttlMs || 5 * 60 * 1000);
     var ttl = entry.ttlMs != null ? entry.ttlMs : (6 * 3600 * 1000);
     return (Date.now() - (entry.t || 0)) < ttl;
   }
   // 仅在明确判定为貔貅（买得进卖不出）时隐藏；查不到/失败不当作貔貅。
+  function taxNum(v) {
+    if (v == null || v === '') return null;
+    var n = Number(v);
+    return isFinite(n) ? n : null;
+  }
   async function isHoneypotToken(chainId, addr) {
     if (!addr || !/^0x[a-fA-F0-9]{40}$/.test(addr)) return false;
     if (!(chainId === 1 || chainId === 56 || chainId === 8453)) return false;
@@ -108,7 +114,7 @@
     }
 
     try {
-      var t1 = withTimeout(3500);
+      var t1 = withTimeout(4500);
       var r = await fetch('https://api.gopluslabs.io/api/v1/token_security/' + chainId + '?contract_addresses=' + addr.toLowerCase(), {
         cache: 'no-store',
         signal: t1.signal
@@ -116,64 +122,58 @@
       t1.clear();
       if (r.ok) {
         var j = await r.json();
-        var info = (j && j.result && (j.result[addr.toLowerCase()] || j.result[addr])) || null;
-        if (!info && j && j.result) {
-          var vals = Object.keys(j.result);
-          if (vals.length === 1) info = j.result[vals[0]];
-        }
-        if (info && Object.prototype.hasOwnProperty.call(info, 'is_honeypot')) {
-          decided = true;
-          honeypot = String(info.is_honeypot) === '1';
-          source = 'goplus';
+        if (j && Number(j.code) === 1) {
+          var info = (j.result && (j.result[addr.toLowerCase()] || j.result[addr])) || null;
+          if (!info && j.result) {
+            var vals = Object.keys(j.result);
+            if (vals.length === 1) info = j.result[vals[0]];
+          }
+          if (info) {
+            var sell = taxNum(info.sell_tax);
+            var cannotSell = String(info.cannot_sell_all) === '1';
+            if (Object.prototype.hasOwnProperty.call(info, 'is_honeypot') || cannotSell || (sell != null && sell >= 0.99)) {
+              decided = true;
+              honeypot = String(info.is_honeypot) === '1' || cannotSell || (sell != null && sell >= 0.99);
+              source = 'goplus';
+            }
+          }
         }
       }
     } catch (e) {}
 
-    if (!decided) {
+    if (!decided || !honeypot) {
       try {
-        var requestId = (crypto && crypto.randomUUID) ? crypto.randomUUID() : (Date.now() + '-' + Math.random());
-        var t2 = withTimeout(3500);
-        var r2 = await fetch('https://web3.binance.com/bapi/defi/v1/public/wallet-direct/security/token/audit', {
-          method: 'POST',
+        var t3 = withTimeout(6000);
+        var r3 = await fetch('https://api.honeypot.is/v2/IsHoneypot?address=' + addr.toLowerCase() + '&chainID=' + chainId, {
           cache: 'no-store',
-          headers: {
-            'Content-Type': 'application/json',
-            'source': 'agent',
-            'Accept-Encoding': 'identity',
-            'User-Agent': 'binance-web3/1.4 (Skill)'
-          },
-          body: JSON.stringify({ binanceChainId: String(chainId), contractAddress: addr, requestId: requestId }),
-          signal: t2.signal
+          signal: t3.signal
         });
-        t2.clear();
-        if (r2.ok) {
-          var j2 = await r2.json();
-          var d = j2 && j2.data;
-          if (d && d.hasResult && d.isSupported && d.riskItems) {
-            for (var i = 0; i < d.riskItems.length; i++) {
-              var details = d.riskItems[i].details || [];
-              for (var jj = 0; jj < details.length; jj++) {
-                var det = details[jj];
-                if (det && /honeypot/i.test(det.title || '') && det.isHit) {
-                  decided = true;
-                  honeypot = true;
-                  source = 'binance-audit';
-                }
-              }
+        t3.clear();
+        if (r3.ok) {
+          var j3 = await r3.json();
+          var hpRes = j3 && j3.honeypotResult;
+          var sim = (j3 && j3.simulationResult) || {};
+          var sell3 = taxNum(sim.sellTax);
+          var risk = j3 && j3.summary && j3.summary.risk;
+          if (hpRes && typeof hpRes.isHoneypot === 'boolean') {
+            decided = true;
+            if (hpRes.isHoneypot || risk === 'honeypot' || (sell3 != null && sell3 >= 99)) {
+              honeypot = true;
+              source = 'honeypot.is';
+            } else if (!honeypot) {
+              source = decided && source === 'goplus' ? source : 'honeypot.is';
             }
-            if (!honeypot) {
-              decided = true;
-              honeypot = false;
-              source = 'binance-audit';
-            }
+          } else if (risk === 'honeypot' || (sell3 != null && sell3 >= 99)) {
+            decided = true;
+            honeypot = true;
+            source = 'honeypot.is';
           }
         }
       } catch (e) {}
     }
 
     if (!decided) {
-      // 不确定：不隐藏；短缓存避免每轮都打接口拖垮页面
-      rememberHoneypot(chainId, addr, false, 'unknown', 30 * 60 * 1000);
+      rememberHoneypot(chainId, addr, false, 'unknown', 5 * 60 * 1000);
       return false;
     }
     rememberHoneypot(chainId, addr, honeypot, source, honeypot ? (30 * 24 * 3600 * 1000) : (6 * 3600 * 1000));
@@ -184,6 +184,47 @@
     liveAlerts = liveAlerts.filter(function (a) {
       return !(a && a.chain === chain && a.kind === 'TOKEN' && a.contract && String(a.contract).toLowerCase() === String(addr).toLowerCase());
     });
+  }
+  var alertHpBusy = false;
+  function recheckStoredTokenAlerts() {
+    if (alertHpBusy) return;
+    var pending = [];
+    var seen = {};
+    liveAlerts.forEach(function (a) {
+      if (!a || a.kind !== 'TOKEN' || !a.contract) return;
+      var chainId = CHAINS[a.chain] && CHAINS[a.chain].chainId;
+      if (!chainId) return;
+      var key = a.chain + '|' + String(a.contract).toLowerCase();
+      if (seen[key]) return;
+      seen[key] = 1;
+      if (cachedHoneypot(chainId, a.contract)) {
+        pending.push({ chain: a.chain, chainId: chainId, addr: a.contract, known: true });
+        return;
+      }
+      var ent = honeypotCache[hpKey(chainId, a.contract)];
+      if (honeypotCacheFresh(ent)) return;
+      pending.push({ chain: a.chain, chainId: chainId, addr: a.contract, known: false });
+    });
+    if (!pending.length) return;
+    alertHpBusy = true;
+    var changed = false;
+    pending.filter(function (x) { return x.known; }).forEach(function (x) {
+      dropHoneypotAlerts(x.chain, x.addr);
+      changed = true;
+    });
+    var rest = pending.filter(function (x) { return !x.known; }).slice(0, 3);
+    Promise.all(rest.map(function (x) {
+      return isHoneypotToken(x.chainId, x.addr).then(function (hp) {
+        if (!hp) return;
+        dropHoneypotAlerts(x.chain, x.addr);
+        changed = true;
+      }).catch(function () {});
+    })).then(function () {
+      alertHpBusy = false;
+      if (!changed) return;
+      saveState();
+      try { render(); } catch (e) {}
+    }).catch(function () { alertHpBusy = false; });
   }
   function isCopyableCa(addr) {
     if (!addr) return false;
@@ -1243,6 +1284,26 @@
     var t = hmShanghai(ts);
     return t ? '<span class="cardtime">' + esc(t) + '</span>' : '';
   }
+  function alertTime(a) {
+    if (a && typeof a.t === 'number') return a.t;
+    if (a && a.timeShanghai) {
+      var d = new Date(String(a.timeShanghai).replace(/\//g, '-'));
+      if (!isNaN(d.getTime())) return d.getTime();
+    }
+    return 0;
+  }
+  function trTime(k) {
+    return (trackers[k] && trackers[k].startedAt) || 0;
+  }
+  function dropExpiredAlerts() {
+    var cutoff = Date.now() - TRACK_GRACE_MS;
+    var before = liveAlerts.length;
+    liveAlerts = liveAlerts.filter(function (a) {
+      var t = alertTime(a);
+      return !t || t >= cutoff;
+    });
+    return liveAlerts.length !== before;
+  }
   function trimChainCache() {
     ORDER.forEach(function (k) {
       var tr = trackers[k];
@@ -1354,7 +1415,8 @@
     }
     if (checkErrors[k]) sub.push('读取失败');
     var watches = watchItems(k);
-    var cards = items.map(function (a) { return { alert: true, a: a }; }).concat(watches.map(function (w) { return { alert: false, w: w }; }));
+    var cards = items.map(function (a) { return { alert: true, a: a, t: alertTime(a) }; }).concat(watches.map(function (w) { return { alert: false, w: w, t: w.proj.seenAt || (trTime(k)) }; }));
+    cards.sort(function (a, b) { return (b.t || 0) - (a.t || 0); });
     cards = cards.slice(0, COL_MAX);
     var body = cards.map(function (c0) { return c0.alert ? alertHtml(c0.a) : watchHtml(c0.w); }).join('');
     if (!body) body = '<div class="empty">暂无告警</div>';
@@ -1389,7 +1451,9 @@
   }
 
   function render() {
+    if (dropExpiredAlerts()) saveState();
     trimChainCache();
+    recheckStoredTokenAlerts();
     var hover = hoveredChain();
     var prev = {};
     document.querySelectorAll('.col').forEach(function (col) {
@@ -1450,7 +1514,7 @@
       setHtml('lim', '<ul>' + (serverStatus.limitations || []).map(function (x) { return '<li>' + esc(x) + '</li>'; }).join('') +
         '<li><strong>分级报警（页面实时）</strong>：gas 异动只启动跟踪。未达标的项目会显示，但不报警、不播报。代币：第一次检查只记起点价；之后相对起点涨 ≥30% → 第 1 次；相对第 1 次价再涨 ≥50% → 第 2 次（重点）。无价则标价格未知。NFT/其他/BTC：首次归因显示为未达标，不报警；随后 5 次检测内新增唯一地址 ≥30 → 第 1 次；第 1 次后再 5 次内又新增 ≥100 → 第 2 次（重点）。窗口未达标仍显示，但不报警。</li>' +
         '<li>代币价格来自 DexScreener 公开接口；对不上交易对时视为价格未知。</li>' +
-        '<li>代币貔貅（买得进卖不出）经 GoPlus / 币安公开审计确认后不显示、不报警、不播报；查不到或不确定时不按貔貅处理。结果缓存在本机，避免反复查询。</li>' +
+        '<li>代币貔貅（买得进卖不出）经 GoPlus 或 honeypot.is 确认后不显示、不报警、不播报；查不到或不确定时不按貔貅处理。结果缓存在本机，避免反复查询。</li>' +
         '<li>Solana 通常只能归因到程序，难以可靠区分具体代币 mint 与 NFT；分不清时归「其他」。BTC 按铭文/符文相似交易聚类，Actions 侧地址统计不全，以页面实时检测为准。</li>' +
         '<li>网站/推特仅在链上元数据明确写出时展示，否则写「未找到」，不编造。</li></ul>');
       render();
