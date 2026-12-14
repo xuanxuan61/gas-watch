@@ -1124,14 +1124,15 @@
     else if (a.kind === 'NFT' || a.kind === 'BTC' || a.kind === 'OTHER') siteHtml += ' · <span class="site">推特 未找到</span>';
     var d = a.unit === 'gwei' ? 3 : 0;
     var kindPill = a.kind ? ' <span class="pill">' + esc(KIND_LABEL[a.kind] || a.kind) + '</span>' : '';
-    var nPill = a.alertN ? ' <span class="pill ' + (hot ? 'hot' : 'bad') + '">第' + a.alertN + '次' + (hot ? ' · 重点' : '') + '</span>' : '';
+    var bang = hot ? ' <span class="bang" title="第二次报警">!</span>' : '';
+    var nPill = a.alertN ? ' <span class="pill hot">第' + a.alertN + '次 · 重点</span>' : '';
     var caHtml = '';
     if (a.contract && isCopyableCa(a.contract)) {
       caHtml = '<div class="body ca">CA <span class="ca-text">' + esc(a.contract) + '</span> <button type="button" class="copybtn" data-ca="' + esc(a.contract) + '">复制</button></div>';
     } else {
       caHtml = '<div class="body ca">CA 未找到</div>';
     }
-    return '<article class="alert' + (hot ? ' hot' : '') + '"><div class="head"><span class="title">' + esc(a.title || '分级报警') + '</span>' + kindPill + nPill + (a.live ? ' <span class="pill bad">页面实时</span>' : ' <span class="pill">Actions 记录</span>') + '</div>' +
+    return '<article class="alert mark' + (hot ? ' hot' : '') + '"><div class="head">' + bang + '<span class="title">' + esc(a.title || '分级报警') + '</span>' + kindPill + nPill + (a.live ? ' <span class="pill bad">页面实时</span>' : ' <span class="pill">Actions 记录</span>') + '</div>' +
       '<div class="body">' + esc(a.triggerReason || a.oneLiner || '') + '</div>' +
       '<div class="body"><strong>' + esc(a.project || '') + '</strong>' + (a.supply ? ' · ' + esc(a.supply) : '') + '</div>' +
       caHtml +
