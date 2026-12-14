@@ -1050,7 +1050,7 @@
     $('cols').innerHTML = DISPLAY.map(column).join('');
     var t = lastCheck ? new Intl.DateTimeFormat('zh-CN', { timeZone: 'Asia/Shanghai', hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false }).format(lastCheck) : '—';
     var trackingN = Object.keys(trackers).length;
-    $('live').innerHTML = '页面实时检测：每 30 秒一次，已检测 <strong>' + checks + '</strong> 次，最近一次 ' + t + ' Asia/Shanghai。' +
+    if ($('live')) $('live').innerHTML = '页面实时检测：每 30 秒一次，已检测 <strong>' + checks + '</strong> 次，最近一次 ' + t + ' Asia/Shanghai。' +
       (trackingN ? '当前有 <strong>' + trackingN + '</strong> 条链在后台跟踪中（未达标不显示）。' : '') +
       '<strong>只在本页面打开时生效。</strong>gas 异动只开始跟踪，不会显示或播报；只有达到分级报警条件才显示并播报「BTC异动」等。';
     $('soundBtn').textContent = soundOn ? '提示音已开启' : '开启提示音';

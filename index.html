@@ -16,7 +16,7 @@
     main { max-width:1480px; margin:0 auto; padding:22px 18px 80px; }
     .top { display:flex; flex-wrap:wrap; align-items:center; gap:10px 14px; margin-bottom:10px; }
     h1 { font-size:22px; font-weight:650; margin:0 8px 0 0; }
-    .gasrow { display:flex; flex-wrap:wrap; gap:8px; align-items:center; }
+    .gasrow { display:flex; flex-wrap:nowrap; gap:8px; align-items:center; width:100%; overflow-x:auto; margin:0 0 8px; }
     .gtag { display:inline-flex; align-items:center; gap:6px; padding:4px 12px; border-radius:999px; font-size:13px; font-weight:600; border:1.5px solid var(--c,#ccc); background:color-mix(in srgb, var(--c,#ccc) 14%, #fff); color:#222; font-variant-numeric:tabular-nums; white-space:nowrap; }
     .gtag .dot { width:8px; height:8px; border-radius:50%; background:var(--c,#ccc); }
     .gtag .st { font-weight:500; font-size:12px; color:var(--muted); }
@@ -24,9 +24,6 @@
     .gtag.bad .st { color:var(--danger); font-weight:700; }
     .sub,.meta { color:var(--muted); margin:0 0 10px; }
     .meta a, .sub a { color:var(--accent); }
-    .meta-row { display:flex; flex-wrap:wrap; align-items:center; gap:10px 14px; margin:0 0 14px; }
-    .meta-row .meta { margin:0; flex:1 1 220px; }
-    .meta-row .gasrow { flex:2 1 480px; }
     .toolbar { display:flex; flex-wrap:wrap; align-items:center; gap:8px 12px; margin:0 0 14px; }
     #soundBtn { padding:7px 14px; border-radius:999px; border:1.5px solid #d8d2c6; background:#fff; color:#222; font:inherit; cursor:pointer; }
     #soundBtn.on { border-color:var(--ok); color:var(--ok); }
@@ -81,20 +78,8 @@
       <button id="soundBtn" type="button">开启提示音</button>
       <span class="sub" style="margin:0">点一下后，只有真正达到分级报警条件才会响，并播报「BTC异动」「ETH异动」「BSC异动」「OKB异动」「Base异动」「Solana异动」。第 1 次较大声；第 2 次先警报声再语音，且更大声。同一项目同一档不会重复播。</span>
     </div>
-    <div class="rules">
-      <h2>怎样才报警</h2>
-      <ol>
-        <li>先检测到 gas/手续费异动，才开始跟踪相关项目。gas 异动本身不显示、不报警、不播报。</li>
-        <li><strong>代币</strong>：第一次 30 秒检查到异动时不显示、不报警（只记起点价）。之后再检测到同一代币，若相对起点涨 ≥30% → 第 1 次报警并显示。第 1 次之后，相对第 1 次报警价再涨 ≥50% → 第 2 次（重点标记）。拿不到可靠价格就标「价格未知」，不报价格警。</li>
-        <li><strong>NFT / 其他 / BTC</strong>：gas 异动归因到该项目时不显示、不报警。从下一次 30 秒检测起，在随后 5 次检测内，若新增唯一地址 ≥30 → 显示并第 1 次报警。第 1 次之后再检测 5 次，若新增唯一地址又 ≥100 → 重点标记并第 2 次报警。5 次窗口内未达标则丢弃该跟踪，不显示；新的 gas 异动再重新开一轮。同一地址重复操作只计一次。</li>
-        <li>卡片标明类型（代币 / NFT / 其他 / BTC）。尽量给出可复制 CA；NFT 尽量给网站与推特。找不到就写「未找到」，不编造。</li>
-      </ol>
-    </div>
-    <div class="note" id="live">页面实时检测准备中…</div>
-    <div class="meta-row">
-      <div class="meta" id="meta">加载中…</div>
-      <div class="gasrow" id="cards" aria-label="各链当前 gas"></div>
-    </div>
+    <div class="gasrow" id="cards" aria-label="各链当前 gas"></div>
+    <div class="meta" id="meta">加载中…</div>
     <div class="err" id="err"></div>
     <div class="cols" id="cols"></div>
     <p class="sub"><a href="./demo.html">查看演示页（演示，不是真实告警）</a></p>
@@ -105,6 +90,15 @@
       <h2>能力边界</h2>
       <div class="lim" id="lim"></div>
     </details>
+    <div class="rules">
+      <h2>怎样才报警</h2>
+      <ol>
+        <li>先检测到 gas/手续费异动，才开始跟踪相关项目。gas 异动本身不显示、不报警、不播报。</li>
+        <li><strong>代币</strong>：第一次 30 秒检查到异动时不显示、不报警（只记起点价）。之后再检测到同一代币，若相对起点涨 ≥30% → 第 1 次报警并显示。第 1 次之后，相对第 1 次报警价再涨 ≥50% → 第 2 次（重点标记）。拿不到可靠价格就标「价格未知」，不报价格警。</li>
+        <li><strong>NFT / 其他 / BTC</strong>：gas 异动归因到该项目时不显示、不报警。从下一次 30 秒检测起，在随后 5 次检测内，若新增唯一地址 ≥30 → 显示并第 1 次报警。第 1 次之后再检测 5 次，若新增唯一地址又 ≥100 → 重点标记并第 2 次报警。5 次窗口内未达标则丢弃该跟踪，不显示；新的 gas 异动再重新开一轮。同一地址重复操作只计一次。</li>
+        <li>卡片标明类型（代币 / NFT / 其他 / BTC）。尽量给出可复制 CA；NFT 尽量给网站与推特。找不到就写「未找到」，不编造。</li>
+      </ol>
+    </div>
   </main>
   <script src="./live.js"></script>
 </body>
