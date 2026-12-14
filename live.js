@@ -997,7 +997,7 @@
   }
 
   function pill(spike, tracking) {
-    if (tracking) return '<span class="pill warn">监测中</span>';
+    // 链状态看当前这一次检测。后台跟踪未结束时，只要当前 gas 已回落，就显示平稳。
     if (!spike) return '<span class="pill">未知</span>';
     if (spike.anomaly) return '<span class="pill warn">gas异动·仅监测</span>';
     if (spike.reason && spike.reason.indexOf('样本不足') >= 0) return '<span class="pill warn">建基线</span>';
@@ -1013,7 +1013,6 @@
     return r;
   }
   function statusText(spike, tracking) {
-    if (tracking) return '监测中';
     if (!spike) return '';
     if (spike.anomaly) return 'gas异动';
     if (spike.reason && spike.reason.indexOf('样本不足') >= 0) return '建基线';
@@ -1026,7 +1025,7 @@
     if (!r) return '<span class="gtag"' + style + '><span class="dot"></span>' + SHORT[k] + ' —' + (checkErrors[k] ? '<span class="st">读取失败</span>' : '') + '</span>';
     var d = c.unit === 'gwei' ? (r.gas < 1 ? 4 : 2) : 0;
     var unit = k === 'SOL' ? 'lamports' : c.unit;
-    var cls = (r.spike && r.spike.anomaly) || tracking ? ' bad' : '';
+    var cls = (r.spike && r.spike.anomaly) ? ' bad' : '';
     var tip = [c.label];
     if (r.baseFee != null && !(k === 'BSC' && r.baseFee === 0)) tip.push('baseFee ' + fmt(r.baseFee, 3) + ' gwei');
     if (r.util != null) tip.push('利用率 ' + (r.util * 100).toFixed(1) + '%');
