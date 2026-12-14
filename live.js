@@ -14,7 +14,7 @@
     ETH: { label: 'Ethereum 主网', voice: 'ETH异动', unit: 'gwei', rpcs: ['https://ethereum-rpc.publicnode.com', 'https://eth.drpc.org', 'https://rpc.mevblocker.io'], explorer: 'https://etherscan.io/address/', chainId: 1, scan: 6 },
     XLAYER: { label: 'OKB 主网（X Layer）', voice: 'OKB异动', unit: 'gwei', rpcs: ['https://rpc.xlayer.tech', 'https://xlayerrpc.okx.com'], explorer: 'https://www.okx.com/web3/explorer/xlayer/address/', chainId: 196, scan: 30 },
     BASE: { label: 'Base 主网', voice: 'Base异动', unit: 'gwei', rpcs: ['https://base-rpc.publicnode.com', 'https://mainnet.base.org', 'https://base.drpc.org'], explorer: 'https://basescan.org/address/', chainId: 8453, scan: 15 },
-    SOL: { label: 'Solana 主网', voice: 'Solana异动', unit: 'lamports 优先费(p90)', rpcs: ['https://solana-rpc.publicnode.com'] },
+    SOL: { label: 'Solana 主网', voice: 'Solana异动', unit: 'lamports 优先费(p90)', rpcs: ['https://solana-rpc.publicnode.com', 'https://api.mainnet-beta.solana.com'] },
     BSC: { label: 'BSC 主网（BNB Smart Chain）', voice: 'BSC异动', unit: 'gwei', rpcs: ['https://bsc-rpc.publicnode.com', 'https://bsc-dataseed.bnbchain.org', 'https://bsc.drpc.org'], explorer: 'https://bscscan.com/address/', chainId: 56, scan: 100 }
   };
   var ORDER = ['BTC', 'ETH', 'XLAYER', 'BSC', 'BASE', 'SOL'];
@@ -32,6 +32,7 @@
   var soundOn = false;
   var lastCheck = null;
   var checkErrors = {};
+  var failStreak = {};
   var checks = 0;
   var identifyCache = {};
 
@@ -67,26 +68,59 @@
     return false;
   }
 
+  function fetchTimeout(url, opts, ms) {
+    opts = opts || {};
+    var ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
+    var timer = null;
+    if (ctrl) {
+      opts = Object.assign({}, opts, { signal: ctrl.signal });
+      timer = setTimeout(function () { ctrl.abort(); }, ms || 8000);
+    }
+    return fetch(url, opts).finally(function () { if (timer) clearTimeout(timer); });
+  }
   async function rpc(urls, method, params) {
     var last;
-    for (var i = 0; i < urls.length; i++) {
-      try {
-        var r = await fetch(urls[i], { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: method, params: params }) });
-        if (!r.ok) throw new Error(urls[i] + ' HTTP ' + r.status);
-        var j = await r.json();
-        if (j.error) throw new Error(JSON.stringify(j.error));
-        return j.result;
-      } catch (e) { last = e; }
+    for (var round = 0; round < 2; round++) {
+      for (var i = 0; i < urls.length; i++) {
+        try {
+          var r = await fetchTimeout(urls[i], { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: method, params: params }) }, 8000);
+          if (!r.ok) throw new Error(urls[i] + ' HTTP ' + r.status);
+          var j = await r.json();
+          if (j.error) throw new Error(JSON.stringify(j.error));
+          return j.result;
+        } catch (e) { last = e; }
+      }
     }
     throw last || new Error('rpc failed');
   }
   function hx(h) { return parseInt(h || '0x0', 16); }
 
   async function readBTC() {
-    var r = await fetch('https://mempool.space/api/v1/fees/recommended', { cache: 'no-store' });
-    if (!r.ok) throw new Error('mempool.space HTTP ' + r.status);
-    var f = await r.json();
-    return { gas: Number(f.fastestFee), halfHourFee: Number(f.halfHourFee) };
+    var urls = [
+      'https://mempool.space/api/v1/fees/recommended',
+      'https://mempool.emzy.de/api/v1/fees/recommended'
+    ];
+    var last;
+    for (var i = 0; i < urls.length; i++) {
+      try {
+        var r = await fetchTimeout(urls[i], { cache: 'no-store' }, 8000);
+        if (!r.ok) throw new Error('HTTP ' + r.status);
+        var f = await r.json();
+        if (f && f.fastestFee != null && isFinite(Number(f.fastestFee))) {
+          return { gas: Number(f.fastestFee), halfHourFee: Number(f.halfHourFee) };
+        }
+        throw new Error('BTC 费率格式不对');
+      } catch (e) { last = e; }
+    }
+    try {
+      var b = await fetchTimeout('https://blockstream.info/api/fee-estimates', { cache: 'no-store' }, 8000);
+      if (!b.ok) throw new Error('blockstream HTTP ' + b.status);
+      var est = await b.json();
+      var fast = Number(est['1']);
+      if (!isFinite(fast)) throw new Error('blockstream 费率缺失');
+      return { gas: fast, halfHourFee: Number(est['3'] != null ? est['3'] : fast) };
+    } catch (e) { last = e; }
+    throw last || new Error('BTC 费率读取失败');
   }
   async function readEVM(k) {
     var c = CHAINS[k];
@@ -915,10 +949,14 @@
 
   async function checkAll() {
     var results = await Promise.all(ORDER.map(async function (k) {
-      try {
-        var r = k === 'BTC' ? await readBTC() : k === 'SOL' ? await readSOL() : await readEVM(k);
-        return [k, r, null];
-      } catch (e) { return [k, null, String(e && e.message || e)]; }
+      var lastErr = null;
+      for (var attempt = 0; attempt < 2; attempt++) {
+        try {
+          var r = k === 'BTC' ? await readBTC() : k === 'SOL' ? await readSOL() : await readEVM(k);
+          return [k, r, null];
+        } catch (e) { lastErr = String(e && e.message || e); }
+      }
+      return [k, null, lastErr];
     }));
     checks++;
     lastCheck = new Date();
@@ -926,7 +964,12 @@
     var needTrack = [];
     for (var i = 0; i < results.length; i++) {
       var k = results[i][0], r = results[i][1], err = results[i][2];
-      if (err) { checkErrors[k] = err; continue; }
+      if (err) {
+        failStreak[k] = (failStreak[k] || 0) + 1;
+        if (failStreak[k] >= 3 || !live[k]) checkErrors[k] = err;
+        continue;
+      }
+      failStreak[k] = 0;
       var prev = samples[k];
       var spike = judge(k, r, prev);
       r.spike = spike;
@@ -1057,25 +1100,43 @@
     $('soundBtn').classList.toggle('on', soundOn);
   }
 
+  async function loadJson(url) {
+    var last;
+    for (var i = 0; i < 3; i++) {
+      try {
+        var r = await fetchTimeout(url, { cache: 'no-store' }, 8000);
+        if (!r.ok) throw new Error('HTTP ' + r.status);
+        return await r.json();
+      } catch (e) { last = e; }
+    }
+    throw last || new Error('记录读取失败');
+  }
+  function setHtml(id, html) {
+    var el = $(id);
+    if (el) el.innerHTML = html;
+  }
   async function loadServer() {
     try {
       var bust = Date.now();
       var res = await Promise.all([
-        fetch('./data/status.json?ts=' + bust).then(function (r) { return r.json(); }),
-        fetch('./data/alerts.json?ts=' + bust).then(function (r) { return r.json(); })
+        loadJson('./data/status.json?ts=' + bust),
+        loadJson('./data/alerts.json?ts=' + bust)
       ]);
-      serverStatus = res[0];
+      serverStatus = res[0] || {};
       serverAlerts = ((res[1] && res[1].items) || []).filter(function (a) { return a && a.graded && a.alertN >= 1; });
-      if ($('meta')) $('meta').innerHTML = '';
+      setHtml('meta', '');
       var okb = serverStatus.okbChainChoice || {};
-      $('okb').innerHTML = '选用 <strong>' + esc(okb.chosen || 'X Layer') + '</strong>（chainId ' + (okb.chainId || 196) + '，gas 代币 ' + (okb.nativeGasToken || 'OKB') + '）。' + esc(okb.reason || '') + (okb.docs ? ' <a href="' + okb.docs + '" target="_blank" rel="noopener">官方文档</a>' : '');
-      $('lim').innerHTML = '<ul>' + (serverStatus.limitations || []).map(function (x) { return '<li>' + esc(x) + '</li>'; }).join('') +
+      setHtml('okb', '选用 <strong>' + esc(okb.chosen || 'X Layer') + '</strong>（chainId ' + (okb.chainId || 196) + '，gas 代币 ' + (okb.nativeGasToken || 'OKB') + '）。' + esc(okb.reason || '') + (okb.docs ? ' <a href="' + okb.docs + '" target="_blank" rel="noopener">官方文档</a>' : ''));
+      setHtml('lim', '<ul>' + (serverStatus.limitations || []).map(function (x) { return '<li>' + esc(x) + '</li>'; }).join('') +
         '<li><strong>分级报警（页面实时）</strong>：gas 异动只启动跟踪，不显示不播报。代币：第一次检查只记起点价；之后相对起点涨 ≥30% → 第 1 次；相对第 1 次价再涨 ≥50% → 第 2 次（重点）。无价则标价格未知。NFT/其他/BTC：首次归因不显示；随后 5 次检测内新增唯一地址 ≥30 → 第 1 次；第 1 次后再 5 次内又新增 ≥100 → 第 2 次（重点）。窗口未达标则丢弃。</li>' +
         '<li>代币价格来自 DexScreener 公开接口；对不上交易对时视为价格未知。</li>' +
         '<li>Solana 通常只能归因到程序，难以可靠区分具体代币 mint 与 NFT；分不清时归「其他」。BTC 按铭文/符文相似交易聚类，Actions 侧地址统计不全，以页面实时检测为准。</li>' +
-        '<li>网站/推特仅在链上元数据明确写出时展示，否则写「未找到」，不编造。</li></ul>';
+        '<li>网站/推特仅在链上元数据明确写出时展示，否则写「未找到」，不编造。</li></ul>');
       render();
-    } catch (e) { $('err').textContent = '读取 Actions 记录失败：' + e.message; $('err').classList.add('show'); }
+      if ($('err')) { $('err').textContent = ''; $('err').classList.remove('show'); }
+    } catch (e) {
+      if ($('err')) { $('err').textContent = ''; $('err').classList.remove('show'); }
+    }
   }
 
   function enableSound() {
