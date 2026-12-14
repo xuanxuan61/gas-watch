@@ -35,6 +35,9 @@
   var failStreak = {};
   var checks = 0;
   var identifyCache = {};
+  var honeypotCache = {};
+  try { honeypotCache = JSON.parse(localStorage.getItem('gaswatch.honeypot') || '{}') || {}; } catch (e) { honeypotCache = {}; }
+
 
   try {
     if (localStorage.getItem('gaswatch.ver') !== STORAGE_VER) {
@@ -60,6 +63,127 @@
     try { localStorage.setItem('gaswatch.samples', JSON.stringify(samples)); } catch (e) {}
     try { localStorage.setItem('gaswatch.trackers', JSON.stringify(trackers)); } catch (e) {}
     try { localStorage.setItem('gaswatch.liveAlerts', JSON.stringify(liveAlerts.slice(0, 40))); } catch (e) {}
+    try { localStorage.setItem('gaswatch.honeypot', JSON.stringify(honeypotCache)); } catch (e) {}
+  }
+  function hpKey(chainId, addr) {
+    return String(chainId) + ':' + String(addr || '').toLowerCase();
+  }
+  function cachedHoneypot(chainId, addr) {
+    if (!chainId || !addr) return false;
+    var c = honeypotCache[hpKey(chainId, addr)];
+    return !!(c && c.honeypot);
+  }
+  function rememberHoneypot(chainId, addr, honeypot, source, ttlMs) {
+    if (!chainId || !addr) return;
+    honeypotCache[hpKey(chainId, addr)] = {
+      honeypot: !!honeypot,
+      t: Date.now(),
+      source: source || 'goplus',
+      ttlMs: ttlMs == null ? (6 * 3600 * 1000) : ttlMs
+    };
+    try { localStorage.setItem('gaswatch.honeypot', JSON.stringify(honeypotCache)); } catch (e) {}
+  }
+  function honeypotCacheFresh(entry) {
+    if (!entry) return false;
+    if (entry.honeypot) return true; // 一旦确认貔貅，长期有效
+    var ttl = entry.ttlMs != null ? entry.ttlMs : (6 * 3600 * 1000);
+    return (Date.now() - (entry.t || 0)) < ttl;
+  }
+  // 仅在明确判定为貔貅（买得进卖不出）时隐藏；查不到/失败不当作貔貅。
+  async function isHoneypotToken(chainId, addr) {
+    if (!addr || !/^0x[a-fA-F0-9]{40}$/.test(addr)) return false;
+    if (!(chainId === 1 || chainId === 56 || chainId === 8453)) return false;
+    var key = hpKey(chainId, addr);
+    var cached = honeypotCache[key];
+    if (honeypotCacheFresh(cached)) return !!cached.honeypot;
+
+    var decided = false;
+    var honeypot = false;
+    var source = 'goplus';
+
+    function withTimeout(ms) {
+      var ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
+      var timer = ctrl ? setTimeout(function () { try { ctrl.abort(); } catch (e) {} }, ms) : null;
+      return { signal: ctrl ? ctrl.signal : undefined, clear: function () { if (timer) clearTimeout(timer); } };
+    }
+
+    try {
+      var t1 = withTimeout(3500);
+      var r = await fetch('https://api.gopluslabs.io/api/v1/token_security/' + chainId + '?contract_addresses=' + addr.toLowerCase(), {
+        cache: 'no-store',
+        signal: t1.signal
+      });
+      t1.clear();
+      if (r.ok) {
+        var j = await r.json();
+        var info = (j && j.result && (j.result[addr.toLowerCase()] || j.result[addr])) || null;
+        if (!info && j && j.result) {
+          var vals = Object.keys(j.result);
+          if (vals.length === 1) info = j.result[vals[0]];
+        }
+        if (info && Object.prototype.hasOwnProperty.call(info, 'is_honeypot')) {
+          decided = true;
+          honeypot = String(info.is_honeypot) === '1';
+          source = 'goplus';
+        }
+      }
+    } catch (e) {}
+
+    if (!decided) {
+      try {
+        var requestId = (crypto && crypto.randomUUID) ? crypto.randomUUID() : (Date.now() + '-' + Math.random());
+        var t2 = withTimeout(3500);
+        var r2 = await fetch('https://web3.binance.com/bapi/defi/v1/public/wallet-direct/security/token/audit', {
+          method: 'POST',
+          cache: 'no-store',
+          headers: {
+            'Content-Type': 'application/json',
+            'source': 'agent',
+            'Accept-Encoding': 'identity',
+            'User-Agent': 'binance-web3/1.4 (Skill)'
+          },
+          body: JSON.stringify({ binanceChainId: String(chainId), contractAddress: addr, requestId: requestId }),
+          signal: t2.signal
+        });
+        t2.clear();
+        if (r2.ok) {
+          var j2 = await r2.json();
+          var d = j2 && j2.data;
+          if (d && d.hasResult && d.isSupported && d.riskItems) {
+            for (var i = 0; i < d.riskItems.length; i++) {
+              var details = d.riskItems[i].details || [];
+              for (var jj = 0; jj < details.length; jj++) {
+                var det = details[jj];
+                if (det && /honeypot/i.test(det.title || '') && det.isHit) {
+                  decided = true;
+                  honeypot = true;
+                  source = 'binance-audit';
+                }
+              }
+            }
+            if (!honeypot) {
+              decided = true;
+              honeypot = false;
+              source = 'binance-audit';
+            }
+          }
+        }
+      } catch (e) {}
+    }
+
+    if (!decided) {
+      // 不确定：不隐藏；短缓存避免每轮都打接口拖垮页面
+      rememberHoneypot(chainId, addr, false, 'unknown', 30 * 60 * 1000);
+      return false;
+    }
+    rememberHoneypot(chainId, addr, honeypot, source, honeypot ? (30 * 24 * 3600 * 1000) : (6 * 3600 * 1000));
+    return honeypot;
+  }
+  function dropHoneypotAlerts(chain, addr) {
+    if (!addr) return;
+    liveAlerts = liveAlerts.filter(function (a) {
+      return !(a && a.chain === chain && a.kind === 'TOKEN' && a.contract && String(a.contract).toLowerCase() === String(addr).toLowerCase());
+    });
   }
   function isCopyableCa(addr) {
     if (!addr) return false;
@@ -491,6 +615,7 @@
         firstAlert: null,
         secondAlert: null,
         dropped: false,
+        seenAt: Date.now(),
         summary: seed.summary || ''
       };
     } else {
@@ -598,6 +723,10 @@
   }
 
   function pushAlert(chain, proj, n, reason) {
+    if (proj && proj.kind === 'TOKEN' && (proj.honeypot || cachedHoneypot((CHAINS[chain] && CHAINS[chain].chainId), proj.address))) {
+      proj.honeypot = true;
+      return null;
+    }
     var title = (KIND_LABEL[proj.kind] || proj.kind) + ' · 第' + n + '次报警';
     var alert = {
       live: true,
@@ -610,6 +739,7 @@
       gas: live[chain] ? live[chain].gas : null,
       unit: CHAINS[chain].unit,
       timeShanghai: nowSh(),
+      t: Date.now(),
       spikeReason: (trackers[chain] && trackers[chain].spikeReason) || '',
       triggerReason: reason,
       project: proj.name || (isCopyableCa(proj.address) ? shortA(proj.address) : (proj.address || '未知')),
@@ -683,9 +813,33 @@
       });
       mergeSeen(proj, cand.participants);
       if (kind === 'TOKEN') {
-        var price = await fetchTokenPriceUsd(c.chainId, proj.priceToken);
-        var tokenHits = evalTokenAlerts(proj, price);
-        for (var ti = 0; ti < tokenHits.length; ti++) pushAlert(k, proj, tokenHits[ti].n, tokenHits[ti].reason);
+        if (cachedHoneypot(c.chainId, proj.address)) {
+          proj.honeypot = true;
+          dropHoneypotAlerts(k, proj.address);
+        } else {
+          var price = await fetchTokenPriceUsd(c.chainId, proj.priceToken);
+          var tokenHits = evalTokenAlerts(proj, price);
+          if (tokenHits.length) {
+            // 即将报警时必须先确认不是貔貅
+            var hp = await isHoneypotToken(c.chainId, proj.address);
+            if (hp) {
+              proj.honeypot = true;
+              dropHoneypotAlerts(k, proj.address);
+            } else {
+              proj.honeypot = false;
+              for (var ti = 0; ti < tokenHits.length; ti++) pushAlert(k, proj, tokenHits[ti].n, tokenHits[ti].reason);
+            }
+          } else if (!honeypotCacheFresh(honeypotCache[hpKey(c.chainId, proj.address)])) {
+            // 未达标展示：后台确认，确认是貔貅后再隐藏
+            isHoneypotToken(c.chainId, proj.address).then(function (hp2) {
+              if (!hp2) return;
+              proj.honeypot = true;
+              dropHoneypotAlerts(k, proj.address);
+              saveState();
+              try { render(); } catch (e) {}
+            }).catch(function () {});
+          }
+        }
       } else {
         var hits = evalParticipantAlerts(proj);
         for (var hi = 0; hi < hits.length; hi++) pushAlert(k, proj, hits[hi].n, hits[hi].reason);
@@ -700,6 +854,29 @@
       var hits2 = evalParticipantAlerts(p);
       for (var h2 = 0; h2 < hits2.length; h2++) pushAlert(k, p, hits2[h2].n, hits2[h2].reason);
     });
+    // 后台轻量筛查：每轮最多查 2 个尚未缓存的代币，不阻塞本轮渲染
+    (function () {
+      var pending = [];
+      Object.keys(tr.projects).forEach(function (key) {
+        var tp = tr.projects[key];
+        if (!tp || tp.kind !== 'TOKEN' || !tp.address || tp.honeypot) return;
+        var ent = honeypotCache[hpKey(c.chainId, tp.address)];
+        if (honeypotCacheFresh(ent)) {
+          if (ent.honeypot) { tp.honeypot = true; dropHoneypotAlerts(k, tp.address); }
+          return;
+        }
+        pending.push(tp);
+      });
+      pending.slice(0, 2).forEach(function (tp) {
+        isHoneypotToken(c.chainId, tp.address).then(function (hp) {
+          if (!hp) return;
+          tp.honeypot = true;
+          dropHoneypotAlerts(k, tp.address);
+          saveState();
+          try { render(); } catch (e) {}
+        }).catch(function () {});
+      });
+    })();
     pruneDropped(tr);
     tr.lastScanAt = scan.at;
     tr.scannedBlocks = scan.scanned;
@@ -1036,6 +1213,69 @@
   }
 
 
+
+  var COL_MAX = 10;
+  var pointer = { x: 0, y: 0, known: false };
+  document.addEventListener('mousemove', function (e) {
+    pointer.x = e.clientX;
+    pointer.y = e.clientY;
+    pointer.known = true;
+  }, true);
+  document.documentElement.addEventListener('mouseleave', function () {
+    pointer.known = false;
+  });
+  window.addEventListener('blur', function () {
+    pointer.known = false;
+  });
+
+  function hmShanghai(ts) {
+    if (ts == null || ts === '') return '';
+    var d = typeof ts === 'number' ? new Date(ts) : new Date(ts);
+    if (isNaN(d.getTime()) && typeof ts === 'string') {
+      var m = ts.match(/(\d{1,2}):(\d{2})/);
+      if (m) return (m[1].length < 2 ? '0' : '') + m[1] + ':' + m[2];
+      return '';
+    }
+    if (isNaN(d.getTime())) return '';
+    return new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Shanghai', hour: '2-digit', minute: '2-digit', hour12: false }).format(d);
+  }
+  function timeBadge(ts) {
+    var t = hmShanghai(ts);
+    return t ? '<span class="cardtime">' + esc(t) + '</span>' : '';
+  }
+  function trimChainCache() {
+    ORDER.forEach(function (k) {
+      var tr = trackers[k];
+      if (!tr || !tr.projects) return;
+      var keys = Object.keys(tr.projects);
+      if (keys.length <= COL_MAX) return;
+      keys.sort(function (a, b) {
+        return (tr.projects[b].seenAt || 0) - (tr.projects[a].seenAt || 0);
+      });
+      keys.slice(COL_MAX).forEach(function (key) { delete tr.projects[key]; });
+    });
+    var kept = {};
+    var next = [];
+    liveAlerts.forEach(function (a) {
+      if (!a || !a.chain) return;
+      kept[a.chain] = (kept[a.chain] || 0) + 1;
+      if (kept[a.chain] <= COL_MAX) next.push(a);
+    });
+    liveAlerts = next;
+  }
+  function hoveredChain() {
+    if (!pointer.known) return null;
+    var el = document.elementFromPoint(pointer.x, pointer.y);
+    if (!el || !el.closest) return null;
+    var col = el.closest('.col');
+    return col ? col.getAttribute('data-chain') : null;
+  }
+  function cardKeys(col) {
+    return Array.prototype.map.call(col.querySelectorAll('article.alert'), function (a) {
+      return a.getAttribute('data-key') || a.textContent;
+    });
+  }
+
   function watchItems(k) {
     var tr = trackers[k];
     if (!tr || !tr.projects) return [];
@@ -1047,9 +1287,14 @@
     Object.keys(tr.projects).forEach(function (key) {
       var p = tr.projects[key];
       if (!p || p.firstAlert) return;
+      if (p.honeypot || (p.kind === 'TOKEN' && cachedHoneypot((CHAINS[k] && CHAINS[k].chainId), p.address))) {
+        p.honeypot = true;
+        return;
+      }
       if (alerted[p.address || ''] || alerted[key]) return;
       out.push({ chain: k, proj: p });
     });
+    out.sort(function (a, b) { return (b.proj.seenAt || 0) - (a.proj.seenAt || 0); });
     return out;
   }
 
@@ -1079,18 +1324,20 @@
     else siteHtml += '<span class="site">网站 未找到</span>';
     if (p.twitter && String(p.twitter).indexOf('http') === 0) siteHtml += ' · <span class="site">推特 <a href="' + esc(p.twitter) + '" target="_blank" rel="noopener">' + esc(p.twitter) + '</a></span>';
     else if (p.kind === 'NFT' || p.kind === 'BTC' || p.kind === 'OTHER') siteHtml += ' · <span class="site">推特 未找到</span>';
-    return '<article class="alert watch"><div class="head"><span class="title">监测中</span> <span class="pill">' + esc(kind) + '</span> <span class="pill warn">未达标 · 不报警</span></div>' +
+    return '<article class="alert watch" data-key="' + esc(k + '|w|' + (p.address || p.key || name)) + '"><div class="head"><span class="title">监测中</span> <span class="pill">' + esc(kind) + '</span> <span class="pill warn">未达标 · 不报警</span></div>' +
       '<div class="body">' + esc(detail) + '</div>' +
       '<div class="body"><strong>' + esc(name) + '</strong>' + (p.supply ? ' · ' + esc(p.supply) : '') + '</div>' +
       caHtml +
       '<div class="body">' + siteHtml + '</div>' +
-      '<div class="foot"><span>' + esc(c.label) + '</span>' + (p.explorer ? ' · <a href="' + esc(p.explorer) + '" target="_blank" rel="noopener">浏览器</a>' : '') + '</div></article>';
+      '<div class="foot"><span>' + esc(c.label) + '</span>' + (p.explorer ? ' · <a href="' + esc(p.explorer) + '" target="_blank" rel="noopener">浏览器</a>' : '') + '</div>' + timeBadge(p.seenAt || (trackers[k] && trackers[k].startedAt)) + '</article>';
   }
 
   function column(k) {
     var c = CHAINS[k], r = reading(k);
     var items = liveAlerts.concat(serverAlerts).filter(function (a) {
-      return a.chain === k && a.graded && a.alertN >= 1 && a.title !== 'gas异常';
+      if (!(a.chain === k && a.graded && a.alertN >= 1 && a.title !== 'gas异常')) return false;
+      if (a.kind === 'TOKEN' && a.contract && cachedHoneypot((CHAINS[k] && CHAINS[k].chainId), a.contract)) return false;
+      return true;
     });
     // de-dupe by chain+contract+alertN preferring live
     var seen = {};
@@ -1107,11 +1354,13 @@
     }
     if (checkErrors[k]) sub.push('读取失败');
     var watches = watchItems(k);
-    var body = items.map(alertHtml).join('') + watches.map(watchHtml).join('');
+    var cards = items.map(function (a) { return { alert: true, a: a }; }).concat(watches.map(function (w) { return { alert: false, w: w }; }));
+    cards = cards.slice(0, COL_MAX);
+    var body = cards.map(function (c0) { return c0.alert ? alertHtml(c0.a) : watchHtml(c0.w); }).join('');
     if (!body) body = '<div class="empty">暂无告警</div>';
     return '<section class="col" data-chain="' + k + '" style="--c:' + COLOR[k] + '"><div class="colhead"><span class="coltitle"><span class="dot"></span>' + SHORT[k] + '</span>' + pill(r ? r.spike : null, !!trackers[k]) + '</div>' +
       '<div class="colsub">' + esc(c.label) + (sub.length ? ' · ' + esc(sub.join(' · ')) : '') + '</div>' +
-      '<div class="col-scroll">' + body + '</div></section>';
+      '<div class="col-scroll" data-scroll="' + k + '">' + body + '</div></section>';
   }
 
   function alertHtml(a) {
@@ -1131,17 +1380,37 @@
     } else {
       caHtml = '<div class="body ca">CA 未找到</div>';
     }
-    return '<article class="alert mark' + (hot ? ' hot' : '') + '"><div class="head">' + bang + '<span class="title">' + esc(a.title || '分级报警') + '</span>' + kindPill + nPill + (a.live ? ' <span class="pill bad">页面实时</span>' : ' <span class="pill">Actions 记录</span>') + '</div>' +
+    return '<article class="alert mark' + (hot ? ' hot' : '') + '" data-key="' + esc(a.chain + '|a|' + (a.contract || a.project || '') + '|' + (a.alertN || '')) + '"><div class="head">' + bang + '<span class="title">' + esc(a.title || '分级报警') + '</span>' + kindPill + nPill + (a.live ? ' <span class="pill bad">页面实时</span>' : ' <span class="pill">Actions 记录</span>') + '</div>' +
       '<div class="body">' + esc(a.triggerReason || a.oneLiner || '') + '</div>' +
       '<div class="body"><strong>' + esc(a.project || '') + '</strong>' + (a.supply ? ' · ' + esc(a.supply) : '') + '</div>' +
       caHtml +
       '<div class="body">' + siteHtml + '</div>' +
-      '<div class="foot"><span>' + esc(a.chainLabel) + '</span><span>' + fmt(a.gas, d) + ' ' + esc(a.unit) + '</span><span>' + esc(a.timeShanghai) + ' Asia/Shanghai</span>' + (a.spikeReason ? '<span>gas：' + esc(a.spikeReason) + '</span>' : '') + (a.explorer ? ' · <a href="' + esc(a.explorer) + '" target="_blank" rel="noopener">浏览器</a>' : '') + '</div></article>';
+      '<div class="foot"><span>' + esc(a.chainLabel) + '</span><span>' + fmt(a.gas, d) + ' ' + esc(a.unit) + '</span><span>' + esc(a.timeShanghai) + ' Asia/Shanghai</span>' + (a.spikeReason ? '<span>gas：' + esc(a.spikeReason) + '</span>' : '') + (a.explorer ? ' · <a href="' + esc(a.explorer) + '" target="_blank" rel="noopener">浏览器</a>' : '') + '</div>' + timeBadge(a.t || a.timeShanghai) + '</article>';
   }
 
   function render() {
+    trimChainCache();
+    var hover = hoveredChain();
+    var prev = {};
+    document.querySelectorAll('.col').forEach(function (col) {
+      var k = col.getAttribute('data-chain');
+      var sc = col.querySelector('.col-scroll');
+      prev[k] = { top: sc ? sc.scrollTop : 0, keys: cardKeys(col) };
+    });
     $('cards').innerHTML = DISPLAY.map(tag).join('');
     $('cols').innerHTML = DISPLAY.map(column).join('');
+    document.querySelectorAll('.col').forEach(function (col) {
+      var k = col.getAttribute('data-chain');
+      var sc = col.querySelector('.col-scroll');
+      if (!sc || !prev[k]) return;
+      var keys = cardKeys(col);
+      var before = {};
+      prev[k].keys.forEach(function (key) { before[key] = 1; });
+      var appeared = keys.some(function (key) { return !before[key]; });
+      if (hover === k) sc.scrollTop = prev[k].top;
+      else if (appeared) sc.scrollTop = 0;
+      else sc.scrollTop = prev[k].top;
+    });
     var t = lastCheck ? new Intl.DateTimeFormat('zh-CN', { timeZone: 'Asia/Shanghai', hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false }).format(lastCheck) : '—';
     var trackingN = Object.keys(trackers).length;
     $('live').innerHTML = '页面实时检测：每 30 秒一次，已检测 <strong>' + checks + '</strong> 次，最近一次 ' + t + ' Asia/Shanghai。' +
@@ -1181,6 +1450,7 @@
       setHtml('lim', '<ul>' + (serverStatus.limitations || []).map(function (x) { return '<li>' + esc(x) + '</li>'; }).join('') +
         '<li><strong>分级报警（页面实时）</strong>：gas 异动只启动跟踪。未达标的项目会显示，但不报警、不播报。代币：第一次检查只记起点价；之后相对起点涨 ≥30% → 第 1 次；相对第 1 次价再涨 ≥50% → 第 2 次（重点）。无价则标价格未知。NFT/其他/BTC：首次归因显示为未达标，不报警；随后 5 次检测内新增唯一地址 ≥30 → 第 1 次；第 1 次后再 5 次内又新增 ≥100 → 第 2 次（重点）。窗口未达标仍显示，但不报警。</li>' +
         '<li>代币价格来自 DexScreener 公开接口；对不上交易对时视为价格未知。</li>' +
+        '<li>代币貔貅（买得进卖不出）经 GoPlus / 币安公开审计确认后不显示、不报警、不播报；查不到或不确定时不按貔貅处理。结果缓存在本机，避免反复查询。</li>' +
         '<li>Solana 通常只能归因到程序，难以可靠区分具体代币 mint 与 NFT；分不清时归「其他」。BTC 按铭文/符文相似交易聚类，Actions 侧地址统计不全，以页面实时检测为准。</li>' +
         '<li>网站/推特仅在链上元数据明确写出时展示，否则写「未找到」，不编造。</li></ul>');
       render();
@@ -1224,11 +1494,14 @@
 
   window.gaswatchLive = {
     checkAll: checkAll,
-    state: function () { return { live: live, samples: samples, trackers: trackers, errors: checkErrors, checks: checks, liveAlerts: liveAlerts }; },
+    state: function () { return { live: live, samples: samples, trackers: trackers, errors: checkErrors, checks: checks, liveAlerts: liveAlerts, honeypotCache: honeypotCache }; },
     judge: judge,
     fetchTokenPriceUsd: fetchTokenPriceUsd,
     evalParticipantAlerts: evalParticipantAlerts,
-    evalTokenAlerts: evalTokenAlerts
+    evalTokenAlerts: evalTokenAlerts,
+    isHoneypotToken: isHoneypotToken,
+    cachedHoneypot: cachedHoneypot,
+    render: render
   };
 
   document.addEventListener('DOMContentLoaded', async function () {
