@@ -30,12 +30,12 @@
     .cols { display:grid; grid-template-columns:repeat(6, minmax(0,1fr)); gap:12px; margin:0 0 22px; align-items:stretch; }
     @media (max-width: 1200px) { .cols { grid-template-columns:repeat(3, minmax(0,1fr)); } }
     @media (max-width: 700px) { .cols { grid-template-columns:repeat(1, minmax(0,1fr)); } }
-    .col { border:2px solid var(--c,#ccc); background:rgba(255,255,255,.72); border-radius:14px; padding:10px; min-height:280px; display:flex; flex-direction:column; gap:8px; }
+    .col { border:2px solid var(--c,#ccc); background:rgba(255,255,255,.72); border-radius:14px; padding:10px; min-height:940px; display:flex; flex-direction:column; gap:8px; }
     .col .colhead { display:flex; align-items:center; justify-content:space-between; gap:6px; padding:4px 6px 8px; border-bottom:1px dashed color-mix(in srgb, var(--c,#ccc) 50%, #fff); flex:0 0 auto; }
     .col .coltitle { font-weight:750; font-size:16px; display:flex; align-items:center; gap:6px; }
     .col .coltitle .dot { width:10px; height:10px; border-radius:50%; background:var(--c,#ccc); }
     .col .colsub { color:var(--muted); font-size:11px; padding:0 6px; flex:0 0 auto; }
-    .col-scroll { overflow-y:auto; overflow-x:hidden; max-height:27.5rem; display:flex; flex-direction:column; gap:10px; padding-right:4px; flex:1 1 auto; scrollbar-width:thin; }
+    .col-scroll { overflow-y:auto; overflow-x:hidden; max-height:50rem; display:flex; flex-direction:column; gap:10px; padding-right:4px; flex:1 1 auto; scrollbar-width:thin; }
     .col .empty { color:#b3ada2; font-size:12px; text-align:center; margin:auto 0; padding:20px 4px; }
     .pill { display:inline-block; padding:1px 8px; border-radius:999px; font-size:11px; border:1px solid #ddd6ca; background:#fff; color:var(--muted); }
     .pill.ok { color:var(--ok); border-color:#bfe3cd; background:#eef9f2; }
