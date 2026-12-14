@@ -594,10 +594,7 @@
   }
 
   function pruneDropped(tr) {
-    Object.keys(tr.projects).forEach(function (key) {
-      var p = tr.projects[key];
-      if (p.dropped && !p.firstAlert) delete tr.projects[key];
-    });
+    // 未达标的项目保留显示，但不报警。跟踪结束时随 trackers 一起清掉。
   }
 
   function pushAlert(chain, proj, n, reason) {
@@ -706,7 +703,7 @@
     pruneDropped(tr);
     tr.lastScanAt = scan.at;
     tr.scannedBlocks = scan.scanned;
-    tr.status = '监测中：已扫描近 ' + scan.scanned + ' 块，跟踪 ' + Object.keys(tr.projects).length + ' 个相关合约（未达标不显示）';
+    tr.status = '监测中：已扫描近 ' + scan.scanned + ' 块，跟踪 ' + Object.keys(tr.projects).length + ' 个相关合约（未达标只显示、不报警）';
   }
 
   async function updateSolTracker(k, reading) {
@@ -747,7 +744,7 @@
     });
     pruneDropped(tr);
     tr.lastScanAt = now;
-    tr.status = '监测中：Solana 程序级跟踪 ' + Object.keys(tr.projects).length + ' 个（未达标不显示；分类可信度有限）';
+    tr.status = '监测中：Solana 程序级跟踪 ' + Object.keys(tr.projects).length + ' 个（未达标只显示、不报警；分类可信度有限）';
   }
 
   function parseInscriptionBody(witnessHex) {
@@ -845,7 +842,7 @@
       });
       pruneDropped(tr);
       tr.lastScanAt = now;
-      tr.status = '监测中：已扫 BTC 块 ' + height + '，簇 ' + Object.keys(clusters).length + '（未达标不显示）';
+      tr.status = '监测中：已扫 BTC 块 ' + height + '，簇 ' + Object.keys(clusters).length + '（未达标只显示、不报警）';
     } catch (e) {
       tr.status = 'BTC 扫描失败：' + (e && e.message || e);
     }
@@ -1039,6 +1036,58 @@
     return '<span class="gtag' + cls + '"' + style + ' title="' + esc(tip.join(' · ')) + '"><span class="dot"></span>' + SHORT[k] + ' ' + fmt(r.gas, d) + ' <span class="st">' + esc(unit) + (statusText(r.spike, tracking) ? ' · ' + statusText(r.spike, tracking) : '') + '</span></span>';
   }
 
+
+  function watchItems(k) {
+    var tr = trackers[k];
+    if (!tr || !tr.projects) return [];
+    var alerted = {};
+    liveAlerts.concat(serverAlerts).forEach(function (a) {
+      if (a && a.chain === k && a.alertN >= 1) alerted[a.contract || ''] = 1;
+    });
+    var out = [];
+    Object.keys(tr.projects).forEach(function (key) {
+      var p = tr.projects[key];
+      if (!p || p.firstAlert) return;
+      if (alerted[p.address || ''] || alerted[key]) return;
+      out.push({ chain: k, proj: p });
+    });
+    return out;
+  }
+
+  function watchHtml(item) {
+    var k = item.chain, p = item.proj, c = CHAINS[k];
+    var kind = KIND_LABEL[p.kind] || p.kind || '其他';
+    var name = p.name || (isCopyableCa(p.address) ? shortA(p.address) : (p.address || '未知'));
+    var detail = '未达标，只显示，不报警';
+    if (p.kind === 'TOKEN') {
+      if (p.priceUnknown || p.priceNow == null) detail += ' · 价格未知';
+      else detail += ' · 现价 $' + fmtNum(p.priceNow) + (p.priceStart != null ? ' / 起点 $' + fmtNum(p.priceStart) : '');
+    } else {
+      var seenN = p.seenAddrs ? Object.keys(p.seenAddrs).length : 0;
+      var baseN = p.baselineAddrs ? Object.keys(p.baselineAddrs).length : 0;
+      var added = Math.max(0, seenN - baseN);
+      detail += ' · 新增唯一地址 ' + added + ' 个';
+      if (p.dropped) detail += ' · 本轮窗口已过';
+    }
+    var caHtml = '';
+    if (p.address && isCopyableCa(p.address)) {
+      caHtml = '<div class="body ca">CA <span class="ca-text">' + esc(p.address) + '</span> <button type="button" class="copybtn" data-ca="' + esc(p.address) + '">复制</button></div>';
+    } else {
+      caHtml = '<div class="body ca">CA 未找到</div>';
+    }
+    var siteHtml = '';
+    if (p.mintSite && String(p.mintSite).indexOf('http') === 0) siteHtml += '<span class="site">网站 <a href="' + esc(p.mintSite) + '" target="_blank" rel="noopener">' + esc(p.mintSite) + '</a></span>';
+    else siteHtml += '<span class="site">网站 未找到</span>';
+    if (p.twitter && String(p.twitter).indexOf('http') === 0) siteHtml += ' · <span class="site">推特 <a href="' + esc(p.twitter) + '" target="_blank" rel="noopener">' + esc(p.twitter) + '</a></span>';
+    else if (p.kind === 'NFT' || p.kind === 'BTC' || p.kind === 'OTHER') siteHtml += ' · <span class="site">推特 未找到</span>';
+    return '<article class="alert watch"><div class="head"><span class="title">监测中</span> <span class="pill">' + esc(kind) + '</span> <span class="pill warn">未达标 · 不报警</span></div>' +
+      '<div class="body">' + esc(detail) + '</div>' +
+      '<div class="body"><strong>' + esc(name) + '</strong>' + (p.supply ? ' · ' + esc(p.supply) : '') + '</div>' +
+      caHtml +
+      '<div class="body">' + siteHtml + '</div>' +
+      '<div class="foot"><span>' + esc(c.label) + '</span>' + (p.explorer ? ' · <a href="' + esc(p.explorer) + '" target="_blank" rel="noopener">浏览器</a>' : '') + '</div></article>';
+  }
+
   function column(k) {
     var c = CHAINS[k], r = reading(k);
     var items = liveAlerts.concat(serverAlerts).filter(function (a) {
@@ -1058,7 +1107,9 @@
       if (r.baseFee != null && !(k === 'BSC' && r.baseFee === 0)) sub.push('baseFee ' + fmt(r.baseFee, 3));
     }
     if (checkErrors[k]) sub.push('读取失败');
-    var body = items.length ? items.map(alertHtml).join('') : '<div class="empty">暂无告警</div>';
+    var watches = watchItems(k);
+    var body = items.map(alertHtml).join('') + watches.map(watchHtml).join('');
+    if (!body) body = '<div class="empty">暂无告警</div>';
     return '<section class="col" data-chain="' + k + '" style="--c:' + COLOR[k] + '"><div class="colhead"><span class="coltitle"><span class="dot"></span>' + SHORT[k] + '</span>' + pill(r ? r.spike : null, !!trackers[k]) + '</div>' +
       '<div class="colsub">' + esc(c.label) + (sub.length ? ' · ' + esc(sub.join(' · ')) : '') + '</div>' +
       '<div class="col-scroll">' + body + '</div></section>';
@@ -1094,8 +1145,8 @@
     var t = lastCheck ? new Intl.DateTimeFormat('zh-CN', { timeZone: 'Asia/Shanghai', hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false }).format(lastCheck) : '—';
     var trackingN = Object.keys(trackers).length;
     $('live').innerHTML = '页面实时检测：每 30 秒一次，已检测 <strong>' + checks + '</strong> 次，最近一次 ' + t + ' Asia/Shanghai。' +
-      (trackingN ? '当前有 <strong>' + trackingN + '</strong> 条链在后台跟踪中（未达标不显示）。' : '') +
-      '<strong>只在本页面打开时生效。</strong>gas 异动只开始跟踪，不会显示或播报；只有达到分级报警条件才显示并播报「BTC异动」等。';
+      (trackingN ? '当前有 <strong>' + trackingN + '</strong> 条链在后台跟踪中（未达标只显示、不报警）。' : '') +
+      '<strong>只在本页面打开时生效。</strong>未达标的项目会显示，但不报警、不播报。只有达到分级报警条件才播报「BTC异动」等。';
     $('soundBtn').textContent = soundOn ? '提示音已开启' : '开启提示音';
     $('soundBtn').classList.toggle('on', soundOn);
   }
@@ -1128,7 +1179,7 @@
       var okb = serverStatus.okbChainChoice || {};
       setHtml('okb', '选用 <strong>' + esc(okb.chosen || 'X Layer') + '</strong>（chainId ' + (okb.chainId || 196) + '，gas 代币 ' + (okb.nativeGasToken || 'OKB') + '）。' + esc(okb.reason || '') + (okb.docs ? ' <a href="' + okb.docs + '" target="_blank" rel="noopener">官方文档</a>' : ''));
       setHtml('lim', '<ul>' + (serverStatus.limitations || []).map(function (x) { return '<li>' + esc(x) + '</li>'; }).join('') +
-        '<li><strong>分级报警（页面实时）</strong>：gas 异动只启动跟踪，不显示不播报。代币：第一次检查只记起点价；之后相对起点涨 ≥30% → 第 1 次；相对第 1 次价再涨 ≥50% → 第 2 次（重点）。无价则标价格未知。NFT/其他/BTC：首次归因不显示；随后 5 次检测内新增唯一地址 ≥30 → 第 1 次；第 1 次后再 5 次内又新增 ≥100 → 第 2 次（重点）。窗口未达标则丢弃。</li>' +
+        '<li><strong>分级报警（页面实时）</strong>：gas 异动只启动跟踪。未达标的项目会显示，但不报警、不播报。代币：第一次检查只记起点价；之后相对起点涨 ≥30% → 第 1 次；相对第 1 次价再涨 ≥50% → 第 2 次（重点）。无价则标价格未知。NFT/其他/BTC：首次归因显示为未达标，不报警；随后 5 次检测内新增唯一地址 ≥30 → 第 1 次；第 1 次后再 5 次内又新增 ≥100 → 第 2 次（重点）。窗口未达标仍显示，但不报警。</li>' +
         '<li>代币价格来自 DexScreener 公开接口；对不上交易对时视为价格未知。</li>' +
         '<li>Solana 通常只能归因到程序，难以可靠区分具体代币 mint 与 NFT；分不清时归「其他」。BTC 按铭文/符文相似交易聚类，Actions 侧地址统计不全，以页面实时检测为准。</li>' +
         '<li>网站/推特仅在链上元数据明确写出时展示，否则写「未找到」，不编造。</li></ul>');

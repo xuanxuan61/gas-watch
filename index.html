@@ -44,6 +44,8 @@
     .pill.hot { color:#fff; border-color:#c62828; background:#e0483e; font-weight:700; }
     h2 { font-size:15px; font-weight:600; margin:26px 0 10px; }
     .alert { border:1px solid #e3ddd2; background:#fff; border-radius:10px; padding:10px 10px; font-size:12.5px; box-shadow:0 1px 2px rgba(0,0,0,.04); }
+    .alert.watch { border-color:#e0d8c8; background:#fffdf8; }
+    .alert.watch .title { color:#8a8172; }
     .alert.hot { border:2px solid var(--danger); background:linear-gradient(180deg,#fff5f4,#fff); box-shadow:0 0 0 3px rgba(224,72,62,.12); }
     .alert .head { display:flex; flex-wrap:wrap; gap:4px 8px; align-items:baseline; margin-bottom:4px; }
     .alert .title { font-weight:750; color:var(--danger); }
@@ -73,7 +75,7 @@
     <div class="top">
       <h1>gas异常监测</h1>
     </div>
-    <p class="sub">监测 BTC / ETH / BNB（BSC）/ OKB（X Layer）/ Base / Solana。gas 异动只启动跟踪，不直接报警；达到分级条件才显示并播报。纯静态站点 + 浏览器公开接口，不消耗 AI token。</p>
+    <p class="sub">监测 BTC / ETH / BNB（BSC）/ OKB（X Layer）/ Base / Solana。gas 异动只启动跟踪。未达标的项目会显示，但不报警；达到分级条件才报警并播报。纯静态站点 + 浏览器公开接口，不消耗 AI token。</p>
     <div class="toolbar">
       <button id="soundBtn" type="button">开启提示音</button>
       <span class="sub" style="margin:0">点一下后，只有真正达到分级报警条件才会响，并播报「BTC异动」「ETH异动」「BSC异动」「OKB异动」「Base异动」「Solana异动」。第 1 次较大声；第 2 次先警报声再语音，且更大声。同一项目同一档不会重复播。</span>
@@ -93,13 +95,13 @@
     <div class="rules">
       <h2>怎样才报警</h2>
       <ol>
-        <li>先检测到 gas/手续费异动，才开始跟踪相关项目。gas 异动本身不显示、不报警、不播报。</li>
-        <li><strong>代币</strong>：第一次 30 秒检查到异动时不显示、不报警（只记起点价）。之后再检测到同一代币，若相对起点涨 ≥30% → 第 1 次报警并显示。第 1 次之后，相对第 1 次报警价再涨 ≥50% → 第 2 次（重点标记）。拿不到可靠价格就标「价格未知」，不报价格警。</li>
-        <li><strong>NFT / 其他 / BTC</strong>：gas 异动归因到该项目时不显示、不报警。从下一次 30 秒检测起，在随后 5 次检测内，若新增唯一地址 ≥30 → 显示并第 1 次报警。第 1 次之后再检测 5 次，若新增唯一地址又 ≥100 → 重点标记并第 2 次报警。5 次窗口内未达标则丢弃该跟踪，不显示；新的 gas 异动再重新开一轮。同一地址重复操作只计一次。</li>
+        <li>先检测到 gas/手续费异动，才开始跟踪相关项目。gas 异动本身不报警、不播报。归因到的项目如果还没达到报警条件，也会显示，并标明未达标、不报警。</li>
+        <li><strong>代币</strong>：第一次 30 秒检查到异动时显示为未达标，不报警（只记起点价）。之后再检测到同一代币，若相对起点涨 ≥30% → 第 1 次报警。第 1 次之后，相对第 1 次报警价再涨 ≥50% → 第 2 次（重点标记）。拿不到可靠价格就标「价格未知」，不报价格警。</li>
+        <li><strong>NFT / 其他 / BTC</strong>：gas 异动归因到该项目时显示为未达标，不报警。从下一次 30 秒检测起，在随后 5 次检测内，若新增唯一地址 ≥30 → 显示并第 1 次报警。第 1 次之后再检测 5 次，若新增唯一地址又 ≥100 → 重点标记并第 2 次报警。5 次窗口内未达标仍显示为未达标，不报警；新的 gas 异动再重新开一轮。同一地址重复操作只计一次。</li>
         <li>卡片标明类型（代币 / NFT / 其他 / BTC）。尽量给出可复制 CA；NFT 尽量给网站与推特。找不到就写「未找到」，不编造。</li>
       </ol>
     </div>
   </main>
-  <script src="./live.js?v=stable3"></script>
+  <script src="./live.js?v=watch1"></script>
 </body>
 </html>
