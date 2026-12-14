@@ -1,3 +1,88 @@
 {
-  "items": []
+  "items": [
+    {
+      "id": "ETH-1797273130531",
+      "title": "gas异常",
+      "chain": "ETH",
+      "chainLabel": "Ethereum 主网",
+      "timeShanghai": "2026/12/15 02:32:10",
+      "timeUtc": "2026-12-14T18:32:10.531Z",
+      "gas": 0.336028892,
+      "unit": "gwei",
+      "baseline": 0.056686061499999996,
+      "spikeReason": "相对中位数×2（基线 0.0567 → 当前 0.3360）；绝对抬升 ≥ 0.0500（基线 0.0567）；较上次跳涨（0.0521 → 0.3360）",
+      "project": "Neuralady（NRLDY）",
+      "mintSite": "未找到 mint 网站",
+      "oneLiner": "近 6 个区块（至 26630329）检测到 Neuralady（NRLDY） 的铸造事件 1 次、1 笔交易，相关交易消耗约 11,195,906 gas（约占这些区块交易 gas 的 6.5%）；交易直接调用的合约：0x1123…ee51，调用方法 mint()。",
+      "supply": "总量 1024",
+      "explorer": "https://etherscan.io/address/0x11239f611346620aa7404a665e8fc264a79fee51",
+      "kind": "mint",
+      "description": "Neuralady is a collection of 1024 tiny 32×32 portraits, dreamt up on Ethereum by a little neural network.",
+      "contract": "0x11239f611346620aa7404a665e8fc264a79fee51",
+      "method": "mint()",
+      "mintLike": true,
+      "forced": false,
+      "rawAttribution": {
+        "scannedBlocks": 6,
+        "topContracts": [
+          {
+            "address": "0x0000000071727de22e5e9d8baf0edac6f37da032",
+            "gasUsed": 13558157,
+            "txCount": 24,
+            "uniqueSenders": 16,
+            "topSelector": "0x765e827f",
+            "method": "selector 0x765e827f",
+            "mintSelector": false,
+            "infra": "ERC-4337 EntryPoint v0.7",
+            "sampleTx": "0xf2187fa2373a418a86ccbf57abf8050d3ba888968b8c01ee3f3d6602e830b45f"
+          },
+          {
+            "address": "0xdac17f958d2ee523a2206206994597c13d831ec7",
+            "gasUsed": 13358824,
+            "txCount": 266,
+            "uniqueSenders": 218,
+            "topSelector": "0xa9059cbb",
+            "method": "transfer(address,uint256)",
+            "mintSelector": false,
+            "infra": "USDT (Tether)",
+            "sampleTx": "0x708e74cfd466992c242524be5e5a17054bee48af200999ec3f03ace43ed1fb3a"
+          },
+          {
+            "address": "0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48",
+            "gasUsed": 12368563,
+            "txCount": 262,
+            "uniqueSenders": 236,
+            "topSelector": "0xa9059cbb",
+            "method": "transfer(address,uint256)",
+            "mintSelector": false,
+            "infra": "USDC",
+            "sampleTx": "0xfbc53a73bbdae8e9f719b218ad26ede9507387e302fa79a92a9a9bb30537d558"
+          },
+          {
+            "address": "0x11239f611346620aa7404a665e8fc264a79fee51",
+            "gasUsed": 11287760,
+            "txCount": 3,
+            "uniqueSenders": 3,
+            "topSelector": "0xa22cb465",
+            "method": "setApprovalForAll(address,bool)",
+            "mintSelector": false,
+            "infra": null,
+            "sampleTx": "0x8aa70cf80208bf5e0678c4e6136cd313a03526f5c7d59b3120bafc842ab14b7e"
+          },
+          {
+            "address": "0x413579a3109dd74a509cba17179fa37896dc1db8",
+            "gasUsed": 7136992,
+            "txCount": 1,
+            "uniqueSenders": 1,
+            "topSelector": "0x60806040",
+            "method": "selector 0x60806040",
+            "mintSelector": false,
+            "infra": null,
+            "sampleTx": "0xc5d74c6059f89ba1e27cd7a070927bc8dea3f951a7599698735f31b7b543874c"
+          }
+        ],
+        "mintSiteNote": "未找到 mint 网站（链上元数据 contractURI/tokenURI 与已验证源码中没有明确官网）"
+      }
+    }
+  ]
 }
