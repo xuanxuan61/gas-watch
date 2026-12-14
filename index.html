@@ -55,6 +55,10 @@
     .err.show { display:block; }
     details.more { margin-top:18px; }
     details.more summary { cursor:pointer; color:var(--muted); }
+    .rules { border:1px solid var(--line); background:rgba(255,255,255,.85); border-radius:12px; padding:12px 14px; margin:0 0 14px; font-size:13px; }
+    .rules h2 { margin:0 0 8px; }
+    .rules ol { margin:0; padding-left:18px; color:var(--muted); }
+    .rules li { margin:4px 0; }
   </style>
 </head>
 <body>
@@ -63,16 +67,25 @@
       <h1>gas异常监测</h1>
       <div class="gasrow" id="cards" aria-label="各链当前 gas"></div>
     </div>
-    <p class="sub">监测 BTC / ETH 主网 / BNB（BSC）主网 / OKB 主网（X Layer）/ Base 主网 / Solana 主网的手续费异动，并尝试归因到热门合约。纯静态站点 + GitHub Actions，不消耗 AI token。</p>
+    <p class="sub">监测 BTC / ETH / BNB（BSC）/ OKB（X Layer）/ Base / Solana。gas 异动只启动跟踪，不直接报警；达到分级条件才报警并播报。纯静态站点 + 浏览器公开接口，不消耗 AI token。</p>
     <div class="toolbar">
       <button id="soundBtn" type="button">开启提示音</button>
-      <span class="sub" style="margin:0">点一下后，新异动会响提示音并播报「BTC异动」「ETH异动」「BSC异动」「OKB异动」「Base异动」「Solana异动」。同一条异动不会每 30 秒重复播。</span>
+      <span class="sub" style="margin:0">点一下后，只有真正达到分级报警条件才会响，并播报「BTC异动」「ETH异动」「BSC异动」「OKB异动」「Base异动」「Solana异动」。同一项目同一档不会重复播。</span>
+    </div>
+    <div class="rules">
+      <h2>怎样才报警</h2>
+      <ol>
+        <li>先检测到 gas/手续费异动，才开始跟踪相关项目。gas 异动本身不作为给用户看的报警，也不播报。</li>
+        <li><strong>NFT / 其他 / BTC</strong>：15 分钟窗口内唯一参与地址 ≥8，且不少于前一个 15 分钟窗口的 2 倍 → 第 1 次报警。之后唯一参与地址再达到第 1 次报警时的 2 倍 → 第 2 次。单个地址反复操作只算一次。</li>
+        <li><strong>代币</strong>：记录异动开始时的价格。相对起点涨 ≥30% → 第 1 次；相对第 1 次报警价再涨 ≥50% → 第 2 次。拿不到可靠价格就标明「价格未知」，不报价格警、不编价格。</li>
+        <li>报警卡片会标明类型（NFT / 代币 / 其他 / BTC）、第几次、触发原因。mint 网站找不到就写「未找到」，不编造。</li>
+      </ol>
     </div>
     <div class="note" id="live">页面实时检测准备中…</div>
     <div class="meta" id="meta">加载中…</div>
     <div class="err" id="err"></div>
     <div class="cols" id="cols"></div>
-    <p class="sub"><a href="./demo.html">查看演示：突然出现异动时告警会怎么显示（演示，不是真实告警）</a></p>
+    <p class="sub"><a href="./demo.html">查看演示页（演示，不是真实告警）</a></p>
     <details class="more">
       <summary>说明：OKB 主网选择、能力边界</summary>
       <h2>OKB 主网说明</h2>

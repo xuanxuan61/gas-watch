@@ -404,13 +404,13 @@ export async function scanBlocks(caller, { endBlock, count, chainId }) {
   const topSel = (m) => [...m.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] || null;
   const collList = [...collections.values()].map((c) => ({
     address: c.address, gasUsed: c.gasUsed, txCount: c.txCount, minted: c.minted,
-    uniqueSenders: c.senders.size, blocks: [...c.blocks].sort((a, b) => a - b),
+    uniqueSenders: c.senders.size, senders: [...c.senders], blocks: [...c.blocks].sort((a, b) => a - b),
     calledContracts: [...c.callers.entries()].sort((a, b) => b[1] - a[1]).map(([a, n]) => ({ address: a, txCount: n })),
     topSelector: topSel(c.selectors), sampleTx: c.sampleTx,
     infra: infra[c.address] || null,
   })).sort((a, b) => b.gasUsed - a.gasUsed);
   const targetList = [...targets.values()].map((t) => ({
-    address: t.address, gasUsed: t.gasUsed, txCount: t.txCount, uniqueSenders: t.senders.size,
+    address: t.address, gasUsed: t.gasUsed, txCount: t.txCount, uniqueSenders: t.senders.size, senders: [...t.senders],
     topSelector: topSel(t.selectors), method: t.address === "CREATE" ? "合约创建 (CREATE)" : methodLabel(topSel(t.selectors)),
     mintSelector: isMintSelector(topSel(t.selectors)),
     infra: infra[t.address] || null, sampleTx: t.sampleTx,

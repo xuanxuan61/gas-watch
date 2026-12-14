@@ -8,6 +8,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import * as ID from "./identify.mjs";
 import * as SOL from "./solana.mjs";
+import * as GR from "./graded.mjs";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(__dirname, "..");
@@ -375,11 +376,15 @@ async function attributeBtc(reading) {
     btcScan: scan, topContracts: [], top: null, scannedBlocks: scan.blocks.length,
   };
 }
-function buildAlert({ chainReading, spike, attribution, force = false }) {
-  const top = attribution.top;
+const KIND_LABEL = { NFT: "NFT", TOKEN: "代币", OTHER: "其他", BTC: "BTC" };
+
+function buildGradedAlert({ chainReading, spike, proj, n, reason }) {
   return {
-    id: chainReading.chain + "-" + Date.now(),
-    title: "gas异常",
+    id: chainReading.chain + "-" + (proj.key || proj.address) + "-a" + n + "-" + Date.now(),
+    title: (KIND_LABEL[proj.kind] || proj.kind) + " · 第" + n + "次报警",
+    graded: true,
+    alertN: n,
+    triggerReason: reason,
     chain: chainReading.chain,
     chainLabel: chainReading.chainLabel,
     timeShanghai: nowShanghai(),
@@ -388,23 +393,114 @@ function buildAlert({ chainReading, spike, attribution, force = false }) {
     unit: chainReading.unit,
     baseline: spike.baseline,
     spikeReason: spike.reason,
-    project: attribution.projectName || (top && top.address ? "未知合约 " + shortAddr(top.address) : "未识别到具体项目"),
-    mintSite: attribution.mintSite || "未找到 mint 网站",
-    oneLiner: attribution.summary,
-    supply: attribution.supplyHint || "总量未知",
-    explorer: top?.explorer || chainReading.explorer,
-    kind: attribution.kind || null,
-    description: attribution.description || null,
-    contract: top?.address || null,
-    method: top?.method || null,
-    mintLike: top?.mintLike || false,
-    forced: force,
-    rawAttribution: {
-      scannedBlocks: attribution.scannedBlocks,
-      topContracts: (attribution.topContracts || []).slice(0, 5),
-      mintSiteNote: attribution.mintSiteNote,
-    },
+    project: proj.name || ("未知 " + shortAddr(proj.address)),
+    mintSite: proj.mintSite || "未找到 mint 网站",
+    oneLiner: reason + "。项目：" + (proj.name || shortAddr(proj.address)) + "（" + (KIND_LABEL[proj.kind] || proj.kind) + "）。",
+    supply: proj.supply || (proj.kind === "TOKEN" ? (proj.priceUnknown ? "价格未知" : ("现价 $" + proj.priceNow)) : "总量未知"),
+    explorer: proj.explorer || chainReading.explorer,
+    kind: proj.kind,
+    contract: proj.address,
   };
+}
+
+function ensureTracker(tracking, chain, spike) {
+  if (!tracking[chain]) {
+    tracking[chain] = { startedAt: Date.now(), spikeReason: spike.reason, projects: {}, lastAnomalyAt: Date.now() };
+  } else {
+    tracking[chain].lastAnomalyAt = Date.now();
+    tracking[chain].spikeReason = spike.reason;
+  }
+  return tracking[chain];
+}
+
+function ensureProj(tr, key, seed) {
+  if (!tr.projects[key]) tr.projects[key] = { key, events: [], firstAlert: null, secondAlert: null, priceStart: null, priceNow: null, priceUnknown: true, ...seed };
+  else {
+    const p = tr.projects[key];
+    if (seed.name && !p.name) p.name = seed.name;
+    if (seed.mintSite && !p.mintSite) p.mintSite = seed.mintSite;
+    if (seed.kind) p.kind = seed.kind;
+    if (seed.supply && !p.supply) p.supply = seed.supply;
+  }
+  return tr.projects[key];
+}
+
+async function gradedFromEvmAttribution({ chainReading, spike, attribution, tracking, chainId, newAlerts }) {
+  const tr = ensureTracker(tracking, chainReading.chain, spike);
+  const now = Date.now();
+  const id = attribution.identity;
+  const top = attribution.top;
+  if (!top || !top.address) {
+    tr.status = "有 gas 异动但未归因到合约";
+    return;
+  }
+  let kind = "OTHER";
+  if (attribution.kind === "mint" || attribution.kind === "mint-selector") kind = "NFT";
+  if (id && (id.standard === "ERC-721" || id.standard === "ERC-1155")) kind = "NFT";
+  if (id && id.standard === "ERC-20") kind = "TOKEN";
+  const name = attribution.projectName || null;
+  const proj = ensureProj(tr, top.address.toLowerCase(), {
+    address: top.address.toLowerCase(),
+    kind,
+    name,
+    mintSite: attribution.mintSite || null,
+    supply: attribution.supplyHint || null,
+    explorer: top.explorer,
+    priceToken: (id && id.address) || top.address,
+  });
+  const parts = {};
+  for (const c of attribution.mintCollections || []) {
+    if ((c.address || "").toLowerCase() === proj.address && Array.isArray(c.senders)) {
+      for (const s of c.senders) if (s) parts[String(s).toLowerCase()] = 1;
+    }
+  }
+  for (const c of attribution.topContracts || []) {
+    if ((c.address || "").toLowerCase() === proj.address && Array.isArray(c.senders)) {
+      for (const s of c.senders) if (s) parts[String(s).toLowerCase()] = 1;
+    }
+  }
+  GR.mergeParticipants(proj, parts, now);
+
+  if (kind === "TOKEN") {
+    const price = await GR.fetchTokenPriceUsd(chainId, proj.priceToken || proj.address);
+    const hits = GR.evalTokenAlerts(proj, price);
+    for (const h of hits) newAlerts.push(buildGradedAlert({ chainReading, spike, proj, n: h.n, reason: h.reason }));
+  } else {
+    const hits = GR.evalParticipantAlerts(proj, now);
+    for (const h of hits) newAlerts.push(buildGradedAlert({ chainReading, spike, proj, n: h.n, reason: h.reason }));
+  }
+  tr.status = "监测中 · 项目 " + Object.keys(tr.projects).length;
+}
+
+async function gradedFromBtc({ chainReading, spike, attribution, tracking, newAlerts }) {
+  const tr = ensureTracker(tracking, "BTC", spike);
+  const scan = attribution.btcScan;
+  if (!scan) { tr.status = "BTC 扫描失败"; return; }
+  const names = Object.entries(scan.names || {}).sort((a, b) => b[1] - a[1]).slice(0, 3);
+  if (!names.length && scan.runeMints > 0) {
+    ensureProj(tr, "rune:cluster", { address: "rune:cluster", kind: "BTC", name: "符文活动簇", mintSite: null, explorer: chainReading.explorer });
+    tr.status = "监测中 · 符文有活动，但 Actions 路径未收集唯一地址，暂不报参与地址警";
+    return;
+  }
+  for (const [key] of names) {
+    const label = key.split(":").slice(1).join(":") + "（铭文）";
+    ensureProj(tr, key, { address: key, kind: "BTC", name: label, mintSite: null, explorer: chainReading.explorer });
+  }
+  tr.status = "监测中 · 铭文簇 " + names.length + "（完整唯一地址请看页面 30 秒检测）";
+}
+
+async function gradedFromSol({ chainReading, spike, attribution, tracking, newAlerts }) {
+  const tr = ensureTracker(tracking, "SOL", spike);
+  const top = attribution.top;
+  if (!top) { tr.status = "Solana 未归因"; return; }
+  ensureProj(tr, top.address, {
+    address: top.address,
+    kind: "OTHER",
+    name: attribution.projectName || null,
+    mintSite: null,
+    explorer: top.explorer,
+  });
+  tr.status = "监测中 · Solana 程序级（唯一签名者请看页面实时检测）";
 }
 
 async function main() {
@@ -416,6 +512,8 @@ async function main() {
   const history = readJson(historyPath, { BTC: [], ETH: [], XLAYER: [], BSC: [], BASE: [], SOL: [] });
   for (const k of ["BTC", "ETH", "XLAYER", "BSC", "BASE", "SOL"]) if (!Array.isArray(history[k])) history[k] = [];
   const alerts = readJson(alertsPath, { items: [] });
+  const trackingPath = path.join(DATA, "tracking.json");
+  const tracking = readJson(trackingPath, {});
   const forceAttr = process.env.FORCE_ATTRIBUTION === "1";
 
   console.log("[gas-watch] start " + nowShanghai() + " (Asia/Shanghai)");
@@ -512,9 +610,10 @@ async function main() {
     const hist = history.BTC.map((h) => h.gas);
     const spike = detectSpike(readings.BTC.gas, hist, { minAbs: 5, ratio: 2.5, absDelta: 8, minSamples: 4 });
     let attribution = null;
-    if (spike.anomaly || forceAttr) {
+    if (spike.anomaly || forceAttr || tracking.BTC) {
       attribution = await attributeBtc(readings.BTC);
-      newAlerts.push(buildAlert({ chainReading: readings.BTC, spike, attribution, force: forceAttr && !spike.anomaly }));
+      if (spike.anomaly || tracking.BTC) await gradedFromBtc({ chainReading: readings.BTC, spike, attribution, tracking, newAlerts });
+      if (!spike.anomaly && tracking.BTC && Date.now() - (tracking.BTC.lastAnomalyAt || 0) > GR.TRACK_GRACE_MS) delete tracking.BTC;
     }
     history.BTC.push({ t: isoNow(), gas: readings.BTC.gas, metrics: readings.BTC.metrics });
     readings.BTC.spike = spike;
@@ -532,9 +631,10 @@ async function main() {
       }
     }
     let attribution = null;
-    if (spike.anomaly || forceAttr) {
+    if (spike.anomaly || forceAttr || tracking.ETH) {
       attribution = await attributeEvm(ETH_RPCS, readings.ETH.explorerAddr, Number(process.env.ATTRIBUTION_BLOCKS || 6), 1, process.env.REPLAY_ETH_BLOCK ? Number(process.env.REPLAY_ETH_BLOCK) : null);
-      newAlerts.push(buildAlert({ chainReading: readings.ETH, spike, attribution, force: forceAttr && !spike.anomaly }));
+      if (spike.anomaly || tracking.ETH) await gradedFromEvmAttribution({ chainReading: readings.ETH, spike, attribution, tracking, chainId: 1, newAlerts });
+      if (!spike.anomaly && tracking.ETH && Date.now() - (tracking.ETH.lastAnomalyAt || 0) > GR.TRACK_GRACE_MS) delete tracking.ETH;
     }
     history.ETH.push({ t: isoNow(), gas: readings.ETH.gas, metrics: readings.ETH.metrics });
     readings.ETH.spike = spike;
@@ -565,9 +665,10 @@ async function main() {
       baselineUtil: histUtil.length ? median(histUtil) : null,
     };
     let attribution = null;
-    if (spike.anomaly || forceAttr) {
+    if (spike.anomaly || forceAttr || tracking.XLAYER) {
       attribution = await attributeEvm(XLAYER_RPCS, readings.XLAYER.explorerAddr, Number(process.env.ATTRIBUTION_BLOCKS_XLAYER || 30), 196, process.env.REPLAY_XLAYER_BLOCK ? Number(process.env.REPLAY_XLAYER_BLOCK) : null);
-      newAlerts.push(buildAlert({ chainReading: readings.XLAYER, spike, attribution, force: forceAttr && !spike.anomaly }));
+      if (spike.anomaly || tracking.XLAYER) await gradedFromEvmAttribution({ chainReading: readings.XLAYER, spike, attribution, tracking, chainId: 196, newAlerts });
+      if (!spike.anomaly && tracking.XLAYER && Date.now() - (tracking.XLAYER.lastAnomalyAt || 0) > GR.TRACK_GRACE_MS) delete tracking.XLAYER;
     }
     history.XLAYER.push({ t: isoNow(), gas: readings.XLAYER.gas, metrics: readings.XLAYER.metrics });
     readings.XLAYER.spike = spike;
@@ -586,9 +687,10 @@ async function main() {
       }
     }
     let attribution = null;
-    if (spike.anomaly || forceAttr) {
+    if (spike.anomaly || forceAttr || tracking.BASE) {
       attribution = await attributeEvm(BASE_RPCS, readings.BASE.explorerAddr, Number(process.env.ATTRIBUTION_BLOCKS_BASE || 15), 8453, process.env.REPLAY_BASE_BLOCK ? Number(process.env.REPLAY_BASE_BLOCK) : null);
-      newAlerts.push(buildAlert({ chainReading: readings.BASE, spike, attribution, force: forceAttr && !spike.anomaly }));
+      if (spike.anomaly || tracking.BASE) await gradedFromEvmAttribution({ chainReading: readings.BASE, spike, attribution, tracking, chainId: 8453, newAlerts });
+      if (!spike.anomaly && tracking.BASE && Date.now() - (tracking.BASE.lastAnomalyAt || 0) > GR.TRACK_GRACE_MS) delete tracking.BASE;
     }
     history.BASE.push({ t: isoNow(), gas: readings.BASE.gas, metrics: readings.BASE.metrics });
     readings.BASE.spike = spike;
@@ -611,9 +713,10 @@ async function main() {
       }
     }
     let attribution = null;
-    if (spike.anomaly || forceAttr) {
+    if (spike.anomaly || forceAttr || tracking.BSC) {
       attribution = await attributeEvm(BSC_RPCS, readings.BSC.explorerAddr, Number(process.env.ATTRIBUTION_BLOCKS_BSC || 100), 56, process.env.REPLAY_BSC_BLOCK ? Number(process.env.REPLAY_BSC_BLOCK) : null);
-      newAlerts.push(buildAlert({ chainReading: readings.BSC, spike, attribution, force: forceAttr && !spike.anomaly }));
+      if (spike.anomaly || tracking.BSC) await gradedFromEvmAttribution({ chainReading: readings.BSC, spike, attribution, tracking, chainId: 56, newAlerts });
+      if (!spike.anomaly && tracking.BSC && Date.now() - (tracking.BSC.lastAnomalyAt || 0) > GR.TRACK_GRACE_MS) delete tracking.BSC;
     }
     history.BSC.push({ t: isoNow(), gas: readings.BSC.gas, metrics: readings.BSC.metrics });
     readings.BSC.spike = spike;
@@ -624,9 +727,10 @@ async function main() {
     const hist = history.SOL.map((h) => h.gas).filter((x) => x != null);
     const spike = detectSpike(readings.SOL.gas ?? 0, hist, { minAbs: 20000, ratio: 3, absDelta: 50000, minSamples: 4 });
     let attribution = null;
-    if (spike.anomaly || forceAttr) {
+    if (spike.anomaly || forceAttr || tracking.SOL) {
       attribution = SOL.attributeSolana(readings.SOL);
-      newAlerts.push(buildAlert({ chainReading: readings.SOL, spike, attribution, force: forceAttr && !spike.anomaly }));
+      if (spike.anomaly || tracking.SOL) await gradedFromSol({ chainReading: readings.SOL, spike, attribution, tracking, newAlerts });
+      if (!spike.anomaly && tracking.SOL && Date.now() - (tracking.SOL.lastAnomalyAt || 0) > GR.TRACK_GRACE_MS) delete tracking.SOL;
     }
     history.SOL.push({ t: isoNow(), gas: readings.SOL.gas, metrics: readings.SOL.metrics });
     readings.SOL.spike = spike;
@@ -641,6 +745,8 @@ async function main() {
   if (newAlerts.length) {
     alerts.items = [...newAlerts, ...alerts.items].slice(0, ALERTS_MAX);
   }
+  alerts.items = alerts.items.map((a) => a.graded ? a : { ...a, graded: false, title: a.title || "gas异常(旧)" });
+  writeJson(trackingPath, tracking);
 
   const status = {
     updatedAt: isoNow(),
@@ -655,15 +761,17 @@ async function main() {
       docs: "https://web3.okx.com/onchainos/dev-docs/xlayer/developer/build-on-xlayer/network-information",
     },
     limitations: [
-      "不消耗 Grok/AI token；全部用公开 RPC、mempool.space、Sourcify。",
-      "项目名来自合约 name()/symbol()；铸造合约本身没有名字时，尝试 minter.token() 找到对应 NFT 合约。",
-      "mint 网站只在链上元数据（contractURI / tokenURI 的 external_url、website 等字段）或已验证源码里明确写出时才展示；很多项目（例如前端单独托管的）链上没有官网，这时写「未找到 mint 网站」。",
-      "归因优先看 NFT 铸造事件（从 0 地址转出），流动性仓位 NFT、USDT 等基础设施不会被标成 mint 项目；没有铸造事件时只能给出耗 gas 最多的合约，可信度较低。",
-      "BTC 能统计铭文/符文交易数量和手续费占比，铭文内容里能读出 BRC-20 tick 等名称；符文名称无法从免费公开接口解析。",
-      "X Layer 的 eth_gasPrice 经常长期钉在约 0.02 gwei；异动更多看区块利用率。",
-      "Solana 没有 gas price：用最近几个区块里每笔交易实付优先费的 p90（lamports）作为异动信号，并记录非投票 TPS 作为拥堵参考。归因只到程序，通常不能确认项目名或 mint 网站。",
-      "Base 按 EVM 处理：看 gasPrice/baseFee 和区块利用率，异动时按近期区块的 NFT 铸造事件和耗 gas 合约归因。",
-      "BSC（BNB Smart Chain，chainId 56）的 baseFee 为 0，gasPrice 通常停在约 0.05 gwei；异动主要看区块利用率，其次看 gasPrice 跳涨。异动时扫描近 100 个区块（BSC 出块约 0.45 秒，约 45 秒）的 NFT 铸造事件和耗 gas 合约。",
+      "不消耗 Grok/AI token；全部用公开 RPC、mempool.space、DexScreener、Sourcify。",
+      "gas/手续费异动只启动监测，不直接作为用户报警；达到分级条件才写入 graded 报警。",
+      "NFT / 其他 / BTC：15 分钟窗口唯一参与地址 ≥8 且 ≥前窗×2 → 第1次；之后 ≥第1次时×2 → 第2次。",
+      "代币：相对异动起点涨≥30% → 第1次；相对第1次报警价再涨≥50% → 第2次；无可靠 DexScreener 价格则标价格未知且不报价格警。",
+      "EVM 分类用 ERC165 / decimals；代理尽量看 EIP-1967 implementation。Solana 分不清就归其他。BTC 按铭文/符文聚类。",
+      "mint 网站只在链上元数据明确写出时展示，否则写未找到，不编造。",
+      "页面打开时每 30 秒检查（浏览器）；Actions 约每 5 分钟作慢速记录。提示音只在分级报警时播报。",
+      "X Layer 的 eth_gasPrice 常钉在约 0.02 gwei；异动更多看区块利用率。",
+      "BSC baseFee 为 0，gasPrice 常约 0.05 gwei；异动主要看利用率。",
+      "Solana 用优先费 p90；Actions 路径对唯一签名者收集有限，完整参与地址逻辑以页面实时检测为准。",
+      "BTC Actions 路径对唯一地址收集不完整；铭文 tick 能读到时写项目名，否则不编。",
     ],
     chains: readings,
     errors,
