@@ -23,6 +23,11 @@ const BASE_RPCS = [
   "https://base-rpc.publicnode.com",
   "https://base.drpc.org",
 ];
+const BSC_RPCS = [
+  "https://bsc-rpc.publicnode.com",
+  "https://bsc-dataseed.bnbchain.org",
+  "https://bsc.drpc.org",
+];
 const XLAYER_RPCS = [
   "https://rpc.xlayer.tech",
   "https://xlayerrpc.okx.com",
@@ -408,8 +413,8 @@ async function main() {
   const statusPath = path.join(DATA, "status.json");
   const alertsPath = path.join(DATA, "alerts.json");
 
-  const history = readJson(historyPath, { BTC: [], ETH: [], XLAYER: [], BASE: [], SOL: [] });
-  for (const k of ["BTC", "ETH", "XLAYER", "BASE", "SOL"]) if (!Array.isArray(history[k])) history[k] = [];
+  const history = readJson(historyPath, { BTC: [], ETH: [], XLAYER: [], BSC: [], BASE: [], SOL: [] });
+  for (const k of ["BTC", "ETH", "XLAYER", "BSC", "BASE", "SOL"]) if (!Array.isArray(history[k])) history[k] = [];
   const alerts = readJson(alertsPath, { items: [] });
   const forceAttr = process.env.FORCE_ATTRIBUTION === "1";
 
@@ -476,6 +481,21 @@ async function main() {
   } catch (e) {
     errors.BASE = String(e.message || e);
     console.error("BASE fail", e);
+  }
+
+  try {
+    readings.BSC = await readEvm({
+      name: "BSC",
+      label: "BSC 主网（BNB Smart Chain）",
+      rpcs: BSC_RPCS,
+      explorerTx: "https://bscscan.com/",
+      explorerAddr: "https://bscscan.com/address/{addr}",
+      native: "BNB",
+    });
+    console.log("BSC", readings.BSC.gas, "gwei util", readings.BSC.metrics.utilization);
+  } catch (e) {
+    errors.BSC = String(e.message || e);
+    console.error("BSC fail", e);
   }
 
   try {
@@ -575,6 +595,31 @@ async function main() {
     readings.BASE.attribution = attribution;
   }
 
+  if (readings.BSC) {
+    // BSC baseFee is 0 and gasPrice usually sits near 0.05 gwei; utilization is the main congestion signal.
+    const hist = history.BSC.map((h) => h.gas);
+    const spike = detectSpike(readings.BSC.gas, hist, { minAbs: 0.2, ratio: 3, absDelta: 0.15, minSamples: 4 });
+    const util = readings.BSC.metrics.utilization;
+    if (util != null) {
+      const utilHist = history.BSC.map((h) => h.metrics?.utilization).filter((x) => x != null);
+      let ur = null;
+      if (utilHist.length >= 4 && util >= 0.6 && util >= median(utilHist) * 2.5) ur = "区块利用率异动（基线 " + median(utilHist).toFixed(3) + " → 当前 " + util.toFixed(3) + "）";
+      else if (util >= 0.85) ur = "区块利用率偏高 " + util.toFixed(3);
+      if (ur) {
+        spike.anomaly = true;
+        spike.reason = (spike.reason && spike.reason !== "未触发阈值" && !spike.reason.includes("样本不足") ? spike.reason + "；" : "") + ur;
+      }
+    }
+    let attribution = null;
+    if (spike.anomaly || forceAttr) {
+      attribution = await attributeEvm(BSC_RPCS, readings.BSC.explorerAddr, Number(process.env.ATTRIBUTION_BLOCKS_BSC || 100), 56, process.env.REPLAY_BSC_BLOCK ? Number(process.env.REPLAY_BSC_BLOCK) : null);
+      newAlerts.push(buildAlert({ chainReading: readings.BSC, spike, attribution, force: forceAttr && !spike.anomaly }));
+    }
+    history.BSC.push({ t: isoNow(), gas: readings.BSC.gas, metrics: readings.BSC.metrics });
+    readings.BSC.spike = spike;
+    readings.BSC.attribution = attribution;
+  }
+
   if (readings.SOL) {
     const hist = history.SOL.map((h) => h.gas).filter((x) => x != null);
     const spike = detectSpike(readings.SOL.gas ?? 0, hist, { minAbs: 20000, ratio: 3, absDelta: 50000, minSamples: 4 });
@@ -618,6 +663,7 @@ async function main() {
       "X Layer 的 eth_gasPrice 经常长期钉在约 0.02 gwei；异动更多看区块利用率。",
       "Solana 没有 gas price：用最近几个区块里每笔交易实付优先费的 p90（lamports）作为异动信号，并记录非投票 TPS 作为拥堵参考。归因只到程序，通常不能确认项目名或 mint 网站。",
       "Base 按 EVM 处理：看 gasPrice/baseFee 和区块利用率，异动时按近期区块的 NFT 铸造事件和耗 gas 合约归因。",
+      "BSC（BNB Smart Chain，chainId 56）的 baseFee 为 0，gasPrice 通常停在约 0.05 gwei；异动主要看区块利用率，其次看 gasPrice 跳涨。异动时扫描近 100 个区块（BSC 出块约 0.45 秒，约 45 秒）的 NFT 铸造事件和耗 gas 合约。",
     ],
     chains: readings,
     errors,

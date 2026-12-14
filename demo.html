@@ -58,6 +58,7 @@
       <button type="button" data-k="BTC">BTC异动</button>
       <button type="button" data-k="ETH">ETH异动</button>
       <button type="button" data-k="XLAYER">OKB异动</button>
+      <button type="button" data-k="BSC">BSC异动</button>
       <button type="button" data-k="BASE">Base异动</button>
       <button type="button" data-k="SOL">Solana异动</button>
     </p>
@@ -100,7 +101,7 @@
       document.getElementById("facts").innerHTML = facts.map(function (f) { return "<tr><th style=\"width:38%\">" + f[0] + "</th><td>" + f[1] + "</td></tr>"; }).join("");
     }).catch(function () {});
     (function () {
-      var voice = { BTC: 'BTC异动', ETH: 'ETH异动', XLAYER: 'OKB异动', BASE: 'Base异动', SOL: 'Solana异动' };
+      var voice = { BTC: 'BTC异动', ETH: 'ETH异动', XLAYER: 'OKB异动', BSC: 'BSC异动', BASE: 'Base异动', SOL: 'Solana异动' };
       var ctx = null;
       function beep() {
         try {

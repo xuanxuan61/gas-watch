@@ -62,6 +62,17 @@ export const INFRA = {
     "0x3fc91a3afd70395cd496c647d5a6cc9d4b2b7fad": "Uniswap Universal Router",
     "0x6ff5693b99212da76ad316178a184ab56d299b43": "Uniswap Universal Router",
   },
+  56: {
+    "0x55d398326f99059ff775485246999027b3197955": "USDT (BSC)",
+    "0x8ac76a51cc950d9822d68b83fe1ad97b32cd580d": "USDC (BSC)",
+    "0xe9e7cea3dedca5984780bafc599bd69add087d56": "BUSD",
+    "0xbb4cdb9cbd36b01bd1cbaebf2de08d9173bc095c": "WBNB",
+    "0x10ed43c718714eb63d5aa57b78b54704e256024e": "PancakeSwap V2 Router",
+    "0x13f4ea83d0bd40e75c8222255bc855a974568dd4": "PancakeSwap Smart Router",
+    "0xca11bde05977b3631167028862be2a173976ca11": "Multicall3",
+    "0x000000000022d473030f116ddee9f6b43ac78ba3": "Permit2",
+    "0x22da1810b194ca018378464a58f6ac2b10c9d244": "predict.fun 预测市场结果代币（ERC-1155）",
+  },
 };
 
 export const METHOD_NAMES = {
@@ -296,6 +307,8 @@ export async function identifyContract(caller, addr, opts = {}) {
     }
   }
   for (const [src, uri] of metas) {
+    // predict.fun outcome tokens (ERC-1155) emit mint-like TransferBatch events but are not NFT mint projects.
+    if (!out.infra && /predict\.fun/i.test(uri)) out.infra = "predict.fun 预测市场结果代币";
     out.metadataSources.push({ source: src, uri: uri.startsWith("data:") ? uri.slice(0, 40) + "…（链上 data URI）" : uri.slice(0, 200) });
     const meta = await resolveMetadata(uri.replace("{id}", "1"), fetchText);
     if (!meta) continue;

@@ -8,9 +8,10 @@
     ETH: { label: 'Ethereum 主网', voice: 'ETH异动', unit: 'gwei', rpcs: ['https://ethereum-rpc.publicnode.com', 'https://eth.drpc.org', 'https://rpc.mevblocker.io'], explorer: 'https://etherscan.io/address/', chainId: 1, scan: 6 },
     XLAYER: { label: 'OKB 主网（X Layer）', voice: 'OKB异动', unit: 'gwei', rpcs: ['https://rpc.xlayer.tech', 'https://xlayerrpc.okx.com'], explorer: 'https://www.okx.com/web3/explorer/xlayer/address/', chainId: 196, scan: 30 },
     BASE: { label: 'Base 主网', voice: 'Base异动', unit: 'gwei', rpcs: ['https://base-rpc.publicnode.com', 'https://mainnet.base.org', 'https://base.drpc.org'], explorer: 'https://basescan.org/address/', chainId: 8453, scan: 15 },
-    SOL: { label: 'Solana 主网', voice: 'Solana异动', unit: 'lamports 优先费(p90)', rpcs: ['https://solana-rpc.publicnode.com'] }
+    SOL: { label: 'Solana 主网', voice: 'Solana异动', unit: 'lamports 优先费(p90)', rpcs: ['https://solana-rpc.publicnode.com'] },
+    BSC: { label: 'BSC 主网（BNB Smart Chain）', voice: 'BSC异动', unit: 'gwei', rpcs: ['https://bsc-rpc.publicnode.com', 'https://bsc-dataseed.bnbchain.org', 'https://bsc.drpc.org'], explorer: 'https://bscscan.com/address/', chainId: 56, scan: 100 }
   };
-  var ORDER = ['BTC', 'ETH', 'XLAYER', 'BASE', 'SOL'];
+  var ORDER = ['BTC', 'ETH', 'XLAYER', 'BSC', 'BASE', 'SOL'];
 
   var live = {};      // chain -> reading
   var samples = {};   // chain -> [{t, gas, util}]
@@ -122,6 +123,17 @@
       }
       return { anomaly: g.anomaly || ua, reason: [g.anomaly ? g.reason : null, ua ? ur : null].filter(Boolean).join('；') || g.reason, baseline: g.baseline };
     }
+    if (k === 'BSC') {
+      // BSC baseFee is 0; gasPrice is usually pinned near 0.05 gwei, so block utilization is the main congestion signal.
+      var gb = detectSpike(r.gas, gases, { minAbs: 0.2, ratio: 3, absDelta: 0.15 });
+      var ub = false, urb = '';
+      if (utils.length >= 4) {
+        var mub = median(utils);
+        if (r.util >= 0.6 && r.util >= mub * 2.5) { ub = true; urb = '区块利用率异动（基线 ' + fmtNum(mub) + ' → 当前 ' + fmtNum(r.util) + '）'; }
+        else if (r.util >= 0.85) { ub = true; urb = '区块利用率偏高 ' + fmtNum(r.util); }
+      }
+      return { anomaly: gb.anomaly || ub, reason: [gb.anomaly ? gb.reason : null, ub ? urb : null].filter(Boolean).join('；') || gb.reason, baseline: gb.baseline };
+    }
     if (k === 'SOL') return detectSpike(r.gas || 0, gases, { minAbs: 20000, ratio: 3, absDelta: 50000 });
   }
 
@@ -133,7 +145,8 @@
   var INFRA = {
     1: { '0xdac17f958d2ee523a2206206994597c13d831ec7': 'USDT', '0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48': 'USDC', '0xc02aaa39b223fe8d0a0e5c4f27ead9083c756cc2': 'WETH' },
     8453: { '0x833589fcd6edb6e08f4c7c32d4f71b54bda02913': 'USDC (Base)', '0x4200000000000000000000000000000000000006': 'WETH (Base)' },
-    196: {}
+    196: {},
+    56: { '0x55d398326f99059ff775485246999027b3197955': 'USDT (BSC)', '0x8ac76a51cc950d9822d68b83fe1ad97b32cd580d': 'USDC (BSC)', '0xe9e7cea3dedca5984780bafc599bd69add087d56': 'BUSD', '0xbb4cdb9cbd36b01bd1cbaebf2de08d9173bc095c': 'WBNB', '0x10ed43c718714eb63d5aa57b78b54704e256024e': 'PancakeSwap V2 Router', '0x13f4ea83d0bd40e75c8222255bc855a974568dd4': 'PancakeSwap Smart Router', '0xca11bde05977b3631167028862be2a173976ca11': 'Multicall3', '0x22da1810b194ca018378464a58f6ac2b10c9d244': 'predict.fun' }
   };
   function hexToBytes(hex) { hex = (hex || '').replace(/^0x/, ''); var out = new Uint8Array(Math.floor(hex.length / 2)); for (var i = 0; i < out.length; i++) out[i] = parseInt(hex.substr(i * 2, 2), 16); return out; }
   function decodeString(hex) {
@@ -189,7 +202,7 @@
       var t = decodeAddr(await call(rpcs, addr, '0xfc0c546a'));
       if (t && t !== addr) { var n2 = decodeString(await call(rpcs, t, '0x06fdde03')); var s2 = decodeString(await call(rpcs, t, '0x95d89b41')); if (n2 || s2) { target = t; name = n2; sym = s2; } }
     }
-    out.name = name; out.symbol = sym;
+    out.name = name; out.symbol = sym; out.predict = false;
     var is721 = await supports(rpcs, target, '80ac58cd'), is1155 = await supports(rpcs, target, 'd9b67a26');
     var dec = decodeUint(await call(rpcs, target, '0x313ce567'));
     out.standard = is721 ? 'ERC-721' : is1155 ? 'ERC-1155' : (dec != null && dec <= 36n ? 'ERC-20' : null);
@@ -200,6 +213,9 @@
     if (out.standard !== 'ERC-20') {
       var tu = decodeString(await call(rpcs, target, '0xc87b56dd' + new Array(64).join('0') + '1')); if (tu) uris.push(tu);
       if (is1155) { var u0 = decodeString(await call(rpcs, target, '0x0e89341c' + new Array(65).join('0'))); if (u0) uris.push(u0.replace('{id}', '0')); }
+    }
+    uris.forEach(function (u) { if (/predict\.fun/i.test(u)) out.predict = true; });
+    if (false) {
     }
     for (var i = 0; i < uris.length; i++) {
       var m = await resolveMeta(uris[i]);
@@ -254,6 +270,7 @@
       if (infra[cc.address]) continue;
       var id = await identify(c.rpcs, cc.address);
       if (id.standard === 'ERC-20') continue;
+      if (id.predict || infra[cc.address]) continue;
       if (/positions?|liquidity|deposit|slipstream/i.test((id.name || '') + ' ' + (id.symbol || '')) || /liquidity position/i.test(id.description || '')) continue;
       var pn = id.name ? id.name + (id.symbol && id.symbol !== id.name ? '（' + id.symbol + '）' : '') : null;
       var callers = Object.keys(cc.callers).slice(0, 3).map(shortA).join('、');
@@ -390,7 +407,7 @@
     }
     var d = c.unit === 'gwei' ? (r.gas < 1 ? 4 : 2) : 0;
     var extra = [];
-    if (r.baseFee != null) extra.push('baseFee ' + fmt(r.baseFee, 3) + ' gwei');
+    if (r.baseFee != null && !(k === 'BSC' && r.baseFee === 0)) extra.push('baseFee ' + fmt(r.baseFee, 3) + ' gwei');
     if (r.halfHourFee != null) extra.push('30分钟 ' + r.halfHourFee + ' sat/vB');
     if (r.median != null) extra.push('优先费中位 ' + r.median + ' lamports');
     if (r.util != null) extra.push('利用率 ' + (r.util * 100).toFixed(1) + '%');

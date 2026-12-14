@@ -1,6 +1,6 @@
 # gas-watch
 
-监测链：BTC、Ethereum 主网、OKB 主网（X Layer）、Base 主网、Solana 主网。
+监测链：BTC、Ethereum 主网、OKB 主网（X Layer）、BSC 主网（BNB Smart Chain，chainId 56）、Base 主网、Solana 主网。
 
 演示页（演示，不是真实告警）：https://xuanxuan61.github.io/gas-watch/demo.html
 
@@ -49,8 +49,12 @@ FORCE_ATTRIBUTION=1 node scripts/monitor.mjs
 
 ## 30 秒实时检测与提示音
 
-网页打开时，浏览器每 30 秒直接请求公开接口（mempool.space、publicnode、Base、X Layer、Solana publicnode），在页面里判断异动。只在页面打开时生效，关掉页面就不会每 30 秒查。GitHub Actions 保留为页面没打开时的慢速记录（计划每 5 分钟，可能延迟）。
+网页打开时，浏览器每 30 秒直接请求公开接口（mempool.space、publicnode、Base、X Layer、BSC publicnode、Solana publicnode），在页面里判断异动。只在页面打开时生效，关掉页面就不会每 30 秒查。GitHub Actions 保留为页面没打开时的慢速记录（计划每 5 分钟，可能延迟）。
 
-点「开启提示音」后，新异动会响提示音并按链播报：BTC异动 / ETH异动 / OKB异动 / Base异动 / Solana异动。同一条异动持续期间不重复播报。
+点「开启提示音」后，新异动会响提示音并按链播报：BTC异动 / ETH异动 / OKB异动 / BSC异动 / Base异动 / Solana异动。同一条异动持续期间不重复播报。
 
 Solana 官方 RPC api.mainnet-beta.solana.com 对带网页 Origin 的请求返回 403，所以浏览器端改用 solana-rpc.publicnode.com。
+
+BSC：baseFee 为 0，gasPrice 通常停在约 0.05 gwei，异动主要看区块利用率。浏览器端用 bsc-rpc.publicnode.com（备用 bsc-dataseed.bnbchain.org、bsc.drpc.org），这些公开节点允许网页跨域读取。predict.fun 预测市场的结果代币（ERC-1155）会产生类似铸造的事件，归因时会排除。
+
+GitHub Actions 的 schedule 由 GitHub 调度，可能延迟数小时或被丢弃；页面打开时的 30 秒检查不依赖它。
