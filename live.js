@@ -511,10 +511,12 @@
       } else if (proj.checksAfterDiscover >= CHECK_WINDOW) {
         proj.dropped = true;
       }
-    } else if (!proj.secondAlert) {
+    } else if (!proj.secondAlert && !proj.secondWindowClosed) {
       proj.checksAfterFirst++;
       var new2 = countNewSince(proj.seenAddrs, proj.firstAlert.addrs || {});
-      if (new2 >= SECOND_ADDR_DELTA) {
+      if (proj.checksAfterFirst > CHECK_WINDOW) {
+        proj.secondWindowClosed = true;
+      } else if (new2 >= SECOND_ADDR_DELTA) {
         proj.secondAlert = { t: Date.now(), uniqueCount: Object.keys(proj.seenAddrs).length, newSinceFirst: new2 };
         out.push({
           n: 2,
