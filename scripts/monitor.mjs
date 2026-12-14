@@ -311,7 +311,7 @@ async function attributeEvm(rpcs, explorerAddr, blocksToScan, chainId, endBlockO
       projectName,
       supplyHint: supply,
       mintSite: id.website || null,
-      mintSiteNote: id.website ? '来自 ' + id.websiteField : '未找到 mint 网站（链上元数据 contractURI/tokenURI 与已验证源码中没有明确官网）',
+      mintSiteNote: id.website ? '来自 ' + id.websiteField : '未找到（链上元数据 contractURI/tokenURI 与已验证源码中没有明确官网）',
       description: id.description,
       summary,
     };
@@ -325,7 +325,7 @@ async function attributeEvm(rpcs, explorerAddr, blocksToScan, chainId, endBlockO
     return {
       ...base,
       top: infraTop ? { address: infraTop.address, explorer: explorerAddr.replace('{addr}', infraTop.address), method: infraTop.method, mintLike: false } : null,
-      kind: 'none', projectName: null, supplyHint: null, mintSite: null, mintSiteNote: '未找到 mint 网站',
+      kind: 'none', projectName: null, supplyHint: null, mintSite: null, mintSiteNote: '未找到',
       summary: '近 ' + scan.scanned + ' 个区块没有发现 NFT 铸造事件；耗 gas 最多的是基础设施合约' + (infraTop ? '（' + (infraTop.infra || shortAddr(infraTop.address)) + '）' : '') + '，未能归因到具体 mint 项目。',
     };
   }
@@ -340,7 +340,7 @@ async function attributeEvm(rpcs, explorerAddr, blocksToScan, chainId, endBlockO
     projectName: infraLike ? null : nm,
     supplyHint: infraLike ? null : ID.formatSupply(id),
     mintSite: infraLike ? null : id.website || null,
-    mintSiteNote: !infraLike && id.website ? '来自 ' + id.websiteField : '未找到 mint 网站',
+    mintSiteNote: !infraLike && id.website ? '来自 ' + id.websiteField : '未找到',
     summary:
       '近 ' + scan.scanned + ' 个区块没有发现 NFT 铸造事件。' +
       (mintSel[0] ? '调用方法像 mint/claim 的合约：' : '耗 gas 最多的非基础设施合约：') +
@@ -394,12 +394,13 @@ function buildGradedAlert({ chainReading, spike, proj, n, reason }) {
     baseline: spike.baseline,
     spikeReason: spike.reason,
     project: proj.name || ("未知 " + shortAddr(proj.address)),
-    mintSite: proj.mintSite || "未找到 mint 网站",
+    mintSite: proj.mintSite || "未找到",
     oneLiner: reason + "。项目：" + (proj.name || shortAddr(proj.address)) + "（" + (KIND_LABEL[proj.kind] || proj.kind) + "）。",
     supply: proj.supply || (proj.kind === "TOKEN" ? (proj.priceUnknown ? "价格未知" : ("现价 $" + proj.priceNow)) : "总量未知"),
     explorer: proj.explorer || chainReading.explorer,
     kind: proj.kind,
     contract: proj.address,
+    twitter: proj.twitter || null,
   };
 }
 
@@ -421,6 +422,7 @@ function ensureProj(tr, key, seed) {
     if (seed.mintSite && !p.mintSite) p.mintSite = seed.mintSite;
     if (seed.kind) p.kind = seed.kind;
     if (seed.supply && !p.supply) p.supply = seed.supply;
+    if (seed.twitter && !p.twitter) p.twitter = seed.twitter;
   }
   return tr.projects[key];
 }
@@ -444,6 +446,7 @@ async function gradedFromEvmAttribution({ chainReading, spike, attribution, trac
     kind,
     name,
     mintSite: attribution.mintSite || null,
+    twitter: (id && id.twitter) || null,
     supply: attribution.supplyHint || null,
     explorer: top.explorer,
     priceToken: (id && id.address) || top.address,
@@ -469,7 +472,8 @@ async function gradedFromEvmAttribution({ chainReading, spike, attribution, trac
     const hits = GR.evalParticipantAlerts(proj, now);
     for (const h of hits) newAlerts.push(buildGradedAlert({ chainReading, spike, proj, n: h.n, reason: h.reason }));
   }
-  tr.status = "监测中 · 项目 " + Object.keys(tr.projects).length;
+  GR.pruneDropped(tr);
+  tr.status = "监测中 · 项目 " + Object.keys(tr.projects).length + "（未达标不写入告警）";
 }
 
 async function gradedFromBtc({ chainReading, spike, attribution, tracking, newAlerts }) {

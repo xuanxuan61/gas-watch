@@ -1,50 +1,99 @@
-// Graded alert helpers for Actions monitor (Node). Same thresholds as live.js.
-export const WINDOW_MS = 15 * 60 * 1000;
+// Graded alert helpers for Actions monitor (Node). Same thresholds as live.js v3.
+export const CHECK_WINDOW = 5;
+export const FIRST_ADDR_DELTA = 30;
+export const SECOND_ADDR_DELTA = 100;
 export const TRACK_GRACE_MS = 45 * 60 * 1000; // Actions is slower; keep longer
 
-export function windowUniques(events, now, offset) {
-  const start = now - (offset + 1) * WINDOW_MS;
-  const end = now - offset * WINDOW_MS;
-  const set = new Set();
-  for (const e of events || []) {
-    if (e.t >= start && e.t < end) set.add(e.addr);
+export function mergeSeen(proj, addrMap) {
+  if (!proj.seenAddrs) proj.seenAddrs = {};
+  for (const addr of Object.keys(addrMap || {})) {
+    if (addr) proj.seenAddrs[addr] = 1;
   }
-  return set.size;
 }
 
+/** @deprecated keep name for older call sites that still push timed events */
 export function mergeParticipants(proj, addrMap, t) {
+  mergeSeen(proj, addrMap);
   if (!proj.events) proj.events = [];
   for (const addr of Object.keys(addrMap || {})) {
     proj.events.push({ t, addr });
   }
-  const cut = t - 2 * WINDOW_MS - 60000;
-  proj.events = proj.events.filter((e) => e.t >= cut);
 }
 
-export function evalParticipantAlerts(proj, now) {
-  const cur = windowUniques(proj.events, now, 0);
-  const prev = windowUniques(proj.events, now, 1);
+function countNewSince(seen, baseline) {
+  let n = 0;
+  for (const a of Object.keys(seen || {})) {
+    if (!baseline || !baseline[a]) n++;
+  }
+  return n;
+}
+
+/**
+ * NFT / OTHER / BTC:
+ * - discovery check: set baseline, no alert
+ * - next 5 checks: +≥30 new unique addrs → first alert
+ * - after first, next 5 checks: +≥100 new unique since first → second
+ * - window miss → dropped (caller should prune)
+ */
+export function evalParticipantAlerts(proj) {
   const out = [];
+  if (proj.dropped) return out;
+  if (!proj.seenAddrs) proj.seenAddrs = {};
+
+  if (!proj.discovered) {
+    proj.discovered = true;
+    proj.baselineAddrs = { ...proj.seenAddrs };
+    proj.checksAfterDiscover = 0;
+    return out;
+  }
+
   if (!proj.firstAlert) {
-    const doubled = prev === 0 ? cur >= 8 : cur >= prev * 2;
-    if (cur >= 8 && doubled) {
-      proj.firstAlert = { t: now, uniqueCount: cur, prevUnique: prev };
+    proj.checksAfterDiscover = (proj.checksAfterDiscover || 0) + 1;
+    const newSince = countNewSince(proj.seenAddrs, proj.baselineAddrs);
+    const total = Object.keys(proj.seenAddrs).length;
+    if (newSince >= FIRST_ADDR_DELTA) {
+      proj.firstAlert = {
+        t: Date.now(),
+        uniqueCount: total,
+        newSinceBaseline: newSince,
+        addrs: { ...proj.seenAddrs },
+      };
+      proj.checksAfterFirst = 0;
       out.push({
         n: 1,
         reason:
-          "15 分钟内唯一参与地址 " +
-          cur +
-          " 个" +
-          (prev === 0 ? "（前一窗口几乎无人）" : "，约为前一窗口 " + prev + " 的 " + (cur / Math.max(prev, 1)).toFixed(1) + " 倍") +
-          "，疑似 FOMO 加速",
+          "首次归因后 " +
+          proj.checksAfterDiscover +
+          " 次检测内新增唯一地址 " +
+          newSince +
+          " 个（阈值 ≥" +
+          FIRST_ADDR_DELTA +
+          "），当前累计 " +
+          total +
+          " 个唯一地址",
       });
+    } else if (proj.checksAfterDiscover >= CHECK_WINDOW) {
+      proj.dropped = true;
     }
   } else if (!proj.secondAlert) {
-    if (cur >= proj.firstAlert.uniqueCount * 2) {
-      proj.secondAlert = { t: now, uniqueCount: cur };
+    proj.checksAfterFirst = (proj.checksAfterFirst || 0) + 1;
+    const new2 = countNewSince(proj.seenAddrs, proj.firstAlert.addrs || {});
+    if (new2 >= SECOND_ADDR_DELTA) {
+      proj.secondAlert = {
+        t: Date.now(),
+        uniqueCount: Object.keys(proj.seenAddrs).length,
+        newSinceFirst: new2,
+      };
       out.push({
         n: 2,
-        reason: "15 分钟唯一参与地址 " + cur + "，较第一次报警时的 " + proj.firstAlert.uniqueCount + " 再翻倍",
+        reason:
+          "第一次报警后 " +
+          proj.checksAfterFirst +
+          " 次检测内又新增唯一地址 " +
+          new2 +
+          " 个（阈值 ≥" +
+          SECOND_ADDR_DELTA +
+          "），重点关注",
       });
     }
   }
@@ -56,12 +105,14 @@ export function evalTokenAlerts(proj, price) {
   if (price == null || !(price > 0)) {
     proj.priceUnknown = true;
     proj.priceNow = null;
+    if (!proj.priceBootstrapped) proj.priceBootstrapped = true;
     return out;
   }
   proj.priceUnknown = false;
   proj.priceNow = price;
-  if (proj.priceStart == null) {
+  if (!proj.priceBootstrapped || proj.priceStart == null) {
     proj.priceStart = price;
+    proj.priceBootstrapped = true;
     return out;
   }
   if (!proj.firstAlert) {
@@ -70,7 +121,14 @@ export function evalTokenAlerts(proj, price) {
       const pct = ((price / proj.priceStart - 1) * 100).toFixed(1);
       out.push({
         n: 1,
-        reason: "相对异动开始价上涨 " + pct + "%（起点 $" + proj.priceStart + " → 现价 $" + price + "，阈值 ≥30%）",
+        reason:
+          "相对异动开始价上涨 " +
+          pct +
+          "%（起点 $" +
+          proj.priceStart +
+          " → 现价 $" +
+          price +
+          "，阈值 ≥30%）",
       });
     }
   } else if (!proj.secondAlert && proj.firstAlert.price) {
@@ -79,7 +137,14 @@ export function evalTokenAlerts(proj, price) {
       const pct = ((price / proj.firstAlert.price - 1) * 100).toFixed(1);
       out.push({
         n: 2,
-        reason: "相对第一次报警价再涨 " + pct + "%（一报 $" + proj.firstAlert.price + " → 现价 $" + price + "，阈值 ≥50%）",
+        reason:
+          "相对第一次报警价再涨 " +
+          pct +
+          "%（一报 $" +
+          proj.firstAlert.price +
+          " → 现价 $" +
+          price +
+          "，阈值 ≥50%）",
       });
     }
   }
@@ -131,4 +196,11 @@ export function classifyFromIdentity(id, hint) {
   if (id.standard === "ERC-721" || id.standard === "ERC-1155") return "NFT";
   if (id.standard === "ERC-20") return "TOKEN";
   return hint || "OTHER";
+}
+
+export function pruneDropped(tr) {
+  for (const key of Object.keys(tr.projects || {})) {
+    const p = tr.projects[key];
+    if (p.dropped && !p.firstAlert) delete tr.projects[key];
+  }
 }

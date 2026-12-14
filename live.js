@@ -1,11 +1,14 @@
-// gas-watch browser live monitor — graded alerts (NFT / 代币 / 其他 / BTC)
+// gas-watch browser live monitor — graded alerts v3
 // Polls public CORS-enabled APIs every 30s while the page is open. No AI, no paid keys.
 // Gas/fee spike only starts tracking; user-facing alerts fire only when graded rules hit.
 (function () {
   var INTERVAL_MS = 30000;
   var LIVE_MAX = 240;
-  var WINDOW_MS = 15 * 60 * 1000;
-  var TRACK_GRACE_MS = 20 * 60 * 1000; // keep tracking a while after gas cools
+  var TRACK_GRACE_MS = 20 * 60 * 1000;
+  var CHECK_WINDOW = 5;
+  var FIRST_ADDR_DELTA = 30;
+  var SECOND_ADDR_DELTA = 100;
+  var STORAGE_VER = 'v3-graded-checks';
   var CHAINS = {
     BTC: { label: 'Bitcoin 主网', voice: 'BTC异动', unit: 'sat/vB' },
     ETH: { label: 'Ethereum 主网', voice: 'ETH异动', unit: 'gwei', rpcs: ['https://ethereum-rpc.publicnode.com', 'https://eth.drpc.org', 'https://rpc.mevblocker.io'], explorer: 'https://etherscan.io/address/', chainId: 1, scan: 6 },
@@ -22,7 +25,7 @@
 
   var live = {};
   var samples = {};
-  var trackers = {};   // chain -> watch session
+  var trackers = {};
   var liveAlerts = [];
   var serverStatus = null;
   var serverAlerts = [];
@@ -32,9 +35,17 @@
   var checks = 0;
   var identifyCache = {};
 
+  try {
+    if (localStorage.getItem('gaswatch.ver') !== STORAGE_VER) {
+      localStorage.removeItem('gaswatch.liveAlerts');
+      localStorage.removeItem('gaswatch.trackers');
+      localStorage.setItem('gaswatch.ver', STORAGE_VER);
+    }
+  } catch (e) {}
   try { samples = JSON.parse(localStorage.getItem('gaswatch.samples') || '{}') || {}; } catch (e) { samples = {}; }
   try { trackers = JSON.parse(localStorage.getItem('gaswatch.trackers') || '{}') || {}; } catch (e) { trackers = {}; }
   try { liveAlerts = JSON.parse(localStorage.getItem('gaswatch.liveAlerts') || '[]') || []; } catch (e) { liveAlerts = []; }
+  liveAlerts = (liveAlerts || []).filter(function (a) { return a && a.graded && a.alertN >= 1; });
   ORDER.forEach(function (k) { if (!Array.isArray(samples[k])) samples[k] = []; });
 
   function $(id) { return document.getElementById(id); }
@@ -43,11 +54,17 @@
   function fmt(n, d) { if (n == null || isNaN(n)) return '—'; return Number(n).toFixed(d); }
   function nowSh() { return new Intl.DateTimeFormat('zh-CN', { timeZone: 'Asia/Shanghai', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false }).format(new Date()); }
   function fmtNum(n) { if (n == null || isNaN(n)) return '—'; if (n >= 100) return n.toFixed(0); if (n >= 10) return n.toFixed(1); if (n >= 1) return n.toFixed(2); return n.toFixed(4); }
-  function shortA(a) { return a ? a.slice(0, 6) + '…' + a.slice(-4) : ''; }
+  function shortA(a) { if (!a) return ''; if (a.length <= 14) return a; return a.slice(0, 6) + '…' + a.slice(-4); }
   function saveState() {
     try { localStorage.setItem('gaswatch.samples', JSON.stringify(samples)); } catch (e) {}
     try { localStorage.setItem('gaswatch.trackers', JSON.stringify(trackers)); } catch (e) {}
     try { localStorage.setItem('gaswatch.liveAlerts', JSON.stringify(liveAlerts.slice(0, 40))); } catch (e) {}
+  }
+  function isCopyableCa(addr) {
+    if (!addr) return false;
+    if (/^0x[a-fA-F0-9]{40}$/.test(addr)) return true;
+    if (/^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(addr) && addr.indexOf(':') < 0) return true;
+    return false;
   }
 
   async function rpc(urls, method, params) {
@@ -65,7 +82,6 @@
   }
   function hx(h) { return parseInt(h || '0x0', 16); }
 
-  // ---------- readers ----------
   async function readBTC() {
     var r = await fetch('https://mempool.space/api/v1/fees/recommended', { cache: 'no-store' });
     if (!r.ok) throw new Error('mempool.space HTTP ' + r.status);
@@ -99,8 +115,9 @@
         if (meta.err) return;
         var keys = msg.accountKeys || [], set = {};
         (msg.instructions || []).forEach(function (ix) { var kk = keys[ix.programIdIndex]; if (kk) set[typeof kk === 'string' ? kk : kk.pubkey] = 1; });
-        Object.keys(set).forEach(function (p) { var st = prog[p] || { program: p, txCount: 0, prio: 0, signers: {} }; st.txCount++; st.prio += prio; prog[p] = st;
-          // first account key is usually fee payer / signer
+        Object.keys(set).forEach(function (p) {
+          var st = prog[p] || { program: p, txCount: 0, prio: 0, signers: {} };
+          st.txCount++; st.prio += prio; prog[p] = st;
           if (keys[0]) { var sk = typeof keys[0] === 'string' ? keys[0] : keys[0].pubkey; if (sk) st.signers[sk] = 1; }
         });
       });
@@ -109,7 +126,6 @@
     return { gas: pct(prios, 90), median: pct(prios, 50), programs: Object.keys(prog).map(function (p) { return prog[p]; }).sort(function (a, b) { return b.prio - a.prio; }) };
   }
 
-  // ---------- spike = watch trigger only ----------
   function detectSpike(cur, hist, o) {
     if (hist.length < 4) return { anomaly: false, reason: '样本不足，仅记录基线', baseline: median(hist) };
     var base = median(hist), reasons = [];
@@ -155,7 +171,6 @@
     if (k === 'SOL') return detectSpike(r.gas || 0, gases, { minAbs: 20000, ratio: 3, absDelta: 50000 });
   }
 
-  // ---------- identify / classify ----------
   var TRANSFER = '0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef';
   var TSINGLE = '0xc3d58168c5ae7397731d063d5bbf3d657854427343f4c083240f7aacaa2d0f62';
   var TBATCH = '0x4a39dc06d4c0dbc64b70af90fd698a233a518aa5d07e595d983b8c0526c8f7fb';
@@ -211,14 +226,68 @@
     }
     return null;
   }
+  function normalizeTwitter(v) {
+    if (v == null) return null;
+    var s = String(v).trim();
+    if (!s) return null;
+    if (/^@?[A-Za-z0-9_]{1,15}$/.test(s)) return 'https://x.com/' + s.replace(/^@/, '');
+    if (/^https?:\/\//i.test(s)) {
+      try {
+        var u = new URL(s);
+        if (!/(^|\.)(twitter\.com|x\.com)$/i.test(u.hostname)) return null;
+        var path = u.pathname.replace(/\/+$/, '');
+        var m = /^\/([A-Za-z0-9_]{1,15})$/.exec(path);
+        if (m) return 'https://x.com/' + m[1];
+        return null;
+      } catch (e) { return null; }
+    }
+    return null;
+  }
+  function twitterOf(meta) {
+    if (!meta || typeof meta !== 'object') return null;
+    var keys = ['twitter', 'twitter_url', 'twitter_link', 'twitter_username', 'x', 'x_url', 'x_username'];
+    for (var i = 0; i < keys.length; i++) {
+      var t = normalizeTwitter(meta[keys[i]]);
+      if (t) return t;
+    }
+    if (meta.social && typeof meta.social === 'object') {
+      var t2 = normalizeTwitter(meta.social.twitter || meta.social.x);
+      if (t2) return t2;
+    }
+    if (Array.isArray(meta.socials) || Array.isArray(meta.social_links) || Array.isArray(meta.links)) {
+      var arr = meta.socials || meta.social_links || meta.links;
+      for (var j = 0; j < arr.length; j++) {
+        var item = arr[j];
+        if (typeof item === 'string') { var t3 = normalizeTwitter(item); if (t3) return t3; }
+        else if (item && typeof item === 'object') {
+          var t4 = normalizeTwitter(item.url || item.href || item.link || item.value);
+          if (t4) return t4;
+          if (/twitter|x/i.test(String(item.name || item.type || item.platform || '')) && (item.url || item.href)) {
+            var t5 = normalizeTwitter(item.url || item.href);
+            if (t5) return t5;
+          }
+        }
+      }
+    }
+    if (Array.isArray(meta.attributes)) {
+      for (var k = 0; k < meta.attributes.length; k++) {
+        var at = meta.attributes[k];
+        if (!at) continue;
+        if (/twitter|x\s*handle|x\s*account/i.test(String(at.trait_type || at.key || ''))) {
+          var t6 = normalizeTwitter(at.value);
+          if (t6) return t6;
+        }
+      }
+    }
+    return null;
+  }
   async function identify(rpcs, addr) {
     var key = (rpcs[0] || '') + ':' + addr;
     if (identifyCache[key]) return identifyCache[key];
-    var out = { address: addr, name: null, symbol: null, standard: null, kind: 'OTHER', totalSupply: null, website: null, description: null, priceToken: addr };
+    var out = { address: addr, name: null, symbol: null, standard: null, kind: 'OTHER', totalSupply: null, website: null, twitter: null, description: null, priceToken: addr };
     var target = addr;
     var name = decodeString(await call(rpcs, addr, '0x06fdde03'));
     var sym = decodeString(await call(rpcs, addr, '0x95d89b41'));
-    // proxy: implementation() EIP-1967 is hard without storage; try token() for minters
     if (!name && !sym) {
       var t = decodeAddr(await call(rpcs, addr, '0xfc0c546a'));
       if (t && t !== addr) {
@@ -226,7 +295,6 @@
         if (n2 || s2) { target = t; name = n2; sym = s2; out.priceToken = t; }
       }
     }
-    // EIP-1967 implementation slot
     try {
       var implSlot = await rpc(rpcs, 'eth_getStorageAt', [addr, '0x360894a13ba1a3210667c828492db98dca3e2076cc3735a920a3ca505d382bbc', 'latest']);
       if (implSlot && !/^0x0+$/.test(implSlot)) {
@@ -261,6 +329,7 @@
       if (!m) continue;
       if (!out.description && typeof m.description === 'string') out.description = m.description;
       var s = siteOf(m); if (s && !out.website) out.website = s;
+      var tw = twitterOf(m); if (tw && !out.twitter) out.twitter = tw;
     }
     identifyCache[key] = out;
     return out;
@@ -273,7 +342,6 @@
     return t;
   }
 
-  // DexScreener price (CORS-friendly public API). Returns USD or null.
   async function fetchTokenPriceUsd(chainId, tokenAddr) {
     if (!tokenAddr) return null;
     var chainMap = { 1: 'ethereum', 56: 'bsc', 8453: 'base', 196: 'xlayer' };
@@ -293,7 +361,6 @@
         if (!isFinite(price) || price <= 0) continue;
         if (liq >= bestLiq) { bestLiq = liq; best = price; }
       }
-      // if chain filter emptied everything, fall back to highest liquidity any chain
       if (best == null) {
         for (var j2 = 0; j2 < pairs.length; j2++) {
           var p2 = pairs[j2];
@@ -307,13 +374,12 @@
     } catch (e) { return null; }
   }
 
-  // ---------- EVM scan: collect project activity + unique participants ----------
   async function scanEvmActivity(k) {
     var c = CHAINS[k];
     var latest = hx(await rpc(c.rpcs, 'eth_blockNumber', []));
-    var coll = {}; // collection addr -> {minted, gas, n, participants:{}, callers:{}}
-    var targets = {}; // to addr -> {gas, n, froms:{}}
-    var tokenParts = {}; // token addr -> {froms:{}, gas, n}
+    var coll = {};
+    var targets = {};
+    var tokenParts = {};
     var scanned = 0, totalGas = 0;
     var now = Date.now();
     for (var i = 0; i < c.scan; i++) {
@@ -333,7 +399,6 @@
         ts.gas += gas; ts.n++; if (from) ts.froms[from] = 1; targets[to] = ts;
         (rc.logs || []).forEach(function (lg) {
           var tp = lg.topics || [], a = (lg.address || '').toLowerCase();
-          // NFT mint: Transfer from zero
           if (tp[0] === TRANSFER && tp.length === 4 && tp[1] === ZERO) {
             var st = coll[a] || { address: a, gas: 0, n: 0, minted: 0, participants: {}, callers: {} };
             st.gas += gas; st.n++; st.minted++;
@@ -351,7 +416,6 @@
             st2.callers[to] = (st2.callers[to] || 0) + 1;
             coll[a] = st2;
           } else if (tp[0] === TRANSFER && tp.length === 3) {
-            // ERC20 Transfer — track participants (not counting contract-internal alone)
             var tp20 = tokenParts[a] || { address: a, gas: 0, n: 0, participants: {} };
             tp20.gas += gas; tp20.n++;
             var f20 = '0x' + tp[1].slice(26).toLowerCase();
@@ -367,29 +431,6 @@
     return { scanned: scanned, totalGas: totalGas, coll: coll, targets: targets, tokenParts: tokenParts, latest: latest, at: now };
   }
 
-  function uniqueCount(map) { return Object.keys(map || {}).length; }
-  function mergeParticipants(into, fromMap, t) {
-    into.events = into.events || [];
-    Object.keys(fromMap || {}).forEach(function (addr) {
-      into.events.push({ t: t, addr: addr });
-    });
-    // prune older than 2 windows
-    var cut = t - 2 * WINDOW_MS - 60000;
-    into.events = into.events.filter(function (e) { return e.t >= cut; });
-  }
-  function windowUniques(proj, now, offset) {
-    // offset 0 = current 15m, 1 = previous 15m
-    var start = now - (offset + 1) * WINDOW_MS;
-    var end = now - offset * WINDOW_MS;
-    var set = {};
-    (proj.events || []).forEach(function (e) {
-      if (e.t >= start && e.t < end) set[e.addr] = 1;
-    });
-    return Object.keys(set).length;
-  }
-  function currentWindowUniques(proj, now) { return windowUniques(proj, now, 0); }
-  function prevWindowUniques(proj, now) { return windowUniques(proj, now, 1); }
-
   function ensureProject(tr, key, seed) {
     if (!tr.projects[key]) {
       tr.projects[key] = {
@@ -400,43 +441,87 @@
         symbol: seed.symbol || null,
         standard: seed.standard || null,
         mintSite: seed.mintSite || null,
+        twitter: seed.twitter || null,
         supply: seed.supply || null,
         explorer: seed.explorer || null,
         priceToken: seed.priceToken || seed.address || key,
         priceStart: null,
         priceNow: null,
         priceUnknown: true,
-        events: [],
+        priceBootstrapped: false,
+        seenAddrs: {},
+        baselineAddrs: null,
+        discovered: false,
+        checksAfterDiscover: 0,
+        checksAfterFirst: 0,
         firstAlert: null,
         secondAlert: null,
+        dropped: false,
         summary: seed.summary || ''
       };
     } else {
       var p = tr.projects[key];
       if (seed.name && !p.name) p.name = seed.name;
       if (seed.mintSite && !p.mintSite) p.mintSite = seed.mintSite;
+      if (seed.twitter && !p.twitter) p.twitter = seed.twitter;
       if (seed.kind) p.kind = seed.kind;
       if (seed.supply && !p.supply) p.supply = seed.supply;
+      if (!p.seenAddrs) p.seenAddrs = {};
     }
     return tr.projects[key];
   }
 
-  function evalParticipantAlerts(chain, proj, now) {
-    var cur = currentWindowUniques(proj, now);
-    var prev = prevWindowUniques(proj, now);
+  function mergeSeen(proj, fromMap) {
+    Object.keys(fromMap || {}).forEach(function (addr) {
+      if (addr) proj.seenAddrs[addr] = 1;
+    });
+  }
+  function countNewSince(seen, baseline) {
+    var n = 0;
+    Object.keys(seen || {}).forEach(function (a) { if (!baseline || !baseline[a]) n++; });
+    return n;
+  }
+
+  // NFT / OTHER / BTC: discovery check silent; next 5 checks +30 new addrs → 1st; then next 5 +100 new → 2nd
+  function evalParticipantAlerts(proj) {
     var out = [];
-    // First: >=8 unique in 15m AND at least 2x previous window (prev=0: treat as surge if cur>=8)
+    if (proj.dropped) return out;
+    if (!proj.discovered) {
+      proj.discovered = true;
+      proj.baselineAddrs = Object.assign({}, proj.seenAddrs);
+      proj.checksAfterDiscover = 0;
+      return out;
+    }
     if (!proj.firstAlert) {
-      var doubled = prev === 0 ? cur >= 8 : cur >= prev * 2;
-      if (cur >= 8 && doubled) {
-        proj.firstAlert = { t: now, uniqueCount: cur, prevUnique: prev };
-        out.push({ n: 1, reason: '15 分钟内唯一参与地址 ' + cur + ' 个' + (prev === 0 ? '（前一窗口几乎无人）' : '，约为前一窗口 ' + prev + ' 的 ' + (cur / Math.max(prev, 1)).toFixed(1) + ' 倍') + '，疑似 FOMO 加速' });
+      proj.checksAfterDiscover++;
+      var newSince = countNewSince(proj.seenAddrs, proj.baselineAddrs);
+      var total = Object.keys(proj.seenAddrs).length;
+      if (newSince >= FIRST_ADDR_DELTA) {
+        proj.firstAlert = {
+          t: Date.now(),
+          uniqueCount: total,
+          newSinceBaseline: newSince,
+          addrs: Object.assign({}, proj.seenAddrs)
+        };
+        proj.checksAfterFirst = 0;
+        out.push({
+          n: 1,
+          reason: '首次归因后 ' + proj.checksAfterDiscover + ' 次检测内新增唯一地址 ' + newSince + ' 个（阈值 ≥' + FIRST_ADDR_DELTA + '），当前累计 ' + total + ' 个唯一地址'
+        });
+      } else if (proj.checksAfterDiscover >= CHECK_WINDOW) {
+        proj.dropped = true;
       }
     } else if (!proj.secondAlert) {
-      if (cur >= proj.firstAlert.uniqueCount * 2) {
-        proj.secondAlert = { t: now, uniqueCount: cur };
-        out.push({ n: 2, reason: '15 分钟唯一参与地址 ' + cur + '，较第一次报警时的 ' + proj.firstAlert.uniqueCount + ' 再翻倍' });
+      proj.checksAfterFirst++;
+      var new2 = countNewSince(proj.seenAddrs, proj.firstAlert.addrs || {});
+      if (new2 >= SECOND_ADDR_DELTA) {
+        proj.secondAlert = { t: Date.now(), uniqueCount: Object.keys(proj.seenAddrs).length, newSinceFirst: new2 };
+        out.push({
+          n: 2,
+          reason: '第一次报警后 ' + proj.checksAfterFirst + ' 次检测内又新增唯一地址 ' + new2 + ' 个（阈值 ≥' + SECOND_ADDR_DELTA + '），重点关注'
+        });
       }
+      // second window can expire without second alert; keep first alert visible
     }
     return out;
   }
@@ -446,13 +531,15 @@
     if (price == null || !(price > 0)) {
       proj.priceUnknown = true;
       proj.priceNow = null;
+      if (!proj.priceBootstrapped) proj.priceBootstrapped = true; // first sight without price still counts as bootstrap
       return out;
     }
     proj.priceUnknown = false;
     proj.priceNow = price;
-    if (proj.priceStart == null) {
+    if (!proj.priceBootstrapped || proj.priceStart == null) {
       proj.priceStart = price;
-      return out; // establish baseline this tick; don't alert on first sight
+      proj.priceBootstrapped = true;
+      return out;
     }
     if (!proj.firstAlert) {
       if (price >= proj.priceStart * 1.30) {
@@ -470,6 +557,13 @@
     return out;
   }
 
+  function pruneDropped(tr) {
+    Object.keys(tr.projects).forEach(function (key) {
+      var p = tr.projects[key];
+      if (p.dropped && !p.firstAlert) delete tr.projects[key];
+    });
+  }
+
   function pushAlert(chain, proj, n, reason) {
     var title = (KIND_LABEL[proj.kind] || proj.kind) + ' · 第' + n + '次报警';
     var alert = {
@@ -485,20 +579,20 @@
       timeShanghai: nowSh(),
       spikeReason: (trackers[chain] && trackers[chain].spikeReason) || '',
       triggerReason: reason,
-      project: proj.name || ('未知 ' + shortA(proj.address)),
+      project: proj.name || (isCopyableCa(proj.address) ? shortA(proj.address) : (proj.address || '未知')),
       supply: proj.supply || (proj.kind === 'TOKEN' ? (proj.priceUnknown ? '价格未知' : ('现价 $' + fmtNum(proj.priceNow))) : '总量未知'),
-      mintSite: proj.mintSite || '未找到 mint 网站',
+      mintSite: proj.mintSite || '未找到',
+      twitter: proj.twitter || null,
       oneLiner: reason + '。项目：' + (proj.name || shortA(proj.address)) + '（' + (KIND_LABEL[proj.kind] || proj.kind) + '）。',
       explorer: proj.explorer,
       contract: proj.address,
       id: chain + '-' + (proj.key || proj.address) + '-a' + n + '-' + Date.now()
     };
-    // avoid duplicate same n for same project
     var dup = liveAlerts.some(function (a) { return a.chain === chain && a.contract === proj.address && a.alertN === n && a.graded; });
     if (dup) return null;
     liveAlerts.unshift(alert);
     liveAlerts = liveAlerts.slice(0, 40);
-    announce(chain);
+    announce(chain, n);
     return alert;
   }
 
@@ -508,30 +602,24 @@
     var c = CHAINS[k];
     var infra = INFRA[c.chainId] || {};
     var scan = await scanEvmActivity(k);
-    var now = scan.at;
     var candidates = [];
-
-    // NFT mint collections
     Object.keys(scan.coll).forEach(function (a) {
       if (infra[a]) return;
       var st = scan.coll[a];
       candidates.push({ address: a, gas: st.gas, hintKind: 'NFT', participants: st.participants, minted: st.minted });
     });
-    // heavy ERC20 transfer tokens
     Object.keys(scan.tokenParts).forEach(function (a) {
       if (infra[a]) return;
       var st = scan.tokenParts[a];
       if (st.n < 3) return;
       candidates.push({ address: a, gas: st.gas, hintKind: 'TOKEN', participants: st.participants });
     });
-    // other top gas contracts
     Object.keys(scan.targets).forEach(function (a) {
       if (infra[a] || a === 'CREATE') return;
       var st = scan.targets[a];
       candidates.push({ address: a, gas: st.gas, hintKind: 'OTHER', participants: st.froms });
     });
     candidates.sort(function (a, b) { return b.gas - a.gas; });
-
     var seen = {};
     var top = [];
     for (var i = 0; i < candidates.length && top.length < 4; i++) {
@@ -539,14 +627,12 @@
       seen[candidates[i].address] = 1;
       top.push(candidates[i]);
     }
-
     for (var j = 0; j < top.length; j++) {
       var cand = top[j];
       var id = await identify(c.rpcs, cand.address);
-      if (infra[cand.address] || id.predict) continue;
+      if (infra[cand.address]) continue;
       if (/positions?|liquidity|deposit|slipstream/i.test((id.name || '') + ' ' + (id.symbol || ''))) continue;
       var kind = id.kind || cand.hintKind || 'OTHER';
-      // if we saw mint events, prefer NFT
       if (cand.minted && kind === 'OTHER') kind = 'NFT';
       if (cand.hintKind === 'TOKEN' && kind === 'OTHER') kind = 'TOKEN';
       var pn = id.name ? id.name + (id.symbol && id.symbol !== id.name ? '（' + id.symbol + '）' : '') : null;
@@ -557,28 +643,34 @@
         symbol: id.symbol,
         standard: id.standard,
         mintSite: id.website || null,
+        twitter: id.twitter || null,
         supply: supplyText(id),
         explorer: c.explorer + cand.address,
         priceToken: id.priceToken || cand.address
       });
-      mergeParticipants(proj, cand.participants, now);
-
+      mergeSeen(proj, cand.participants);
       if (kind === 'TOKEN') {
         var price = await fetchTokenPriceUsd(c.chainId, proj.priceToken);
         var tokenHits = evalTokenAlerts(proj, price);
-        if (price == null) {
-          proj.priceUnknown = true;
-          // no price alert; still track participants as context only
-        }
         for (var ti = 0; ti < tokenHits.length; ti++) pushAlert(k, proj, tokenHits[ti].n, tokenHits[ti].reason);
       } else {
-        var hits = evalParticipantAlerts(k, proj, now);
+        var hits = evalParticipantAlerts(proj);
         for (var hi = 0; hi < hits.length; hi++) pushAlert(k, proj, hits[hi].n, hits[hi].reason);
       }
     }
-    tr.lastScanAt = now;
+    // also advance check windows for already-tracked projects not in top this round
+    Object.keys(tr.projects).forEach(function (key) {
+      var p = tr.projects[key];
+      if (p.dropped || p.kind === 'TOKEN') return;
+      if (seen[key]) return; // already evaluated above
+      if (!p.discovered) return;
+      var hits2 = evalParticipantAlerts(p);
+      for (var h2 = 0; h2 < hits2.length; h2++) pushAlert(k, p, hits2[h2].n, hits2[h2].reason);
+    });
+    pruneDropped(tr);
+    tr.lastScanAt = scan.at;
     tr.scannedBlocks = scan.scanned;
-    tr.status = '监测中：已扫描近 ' + scan.scanned + ' 块，跟踪 ' + Object.keys(tr.projects).length + ' 个相关合约';
+    tr.status = '监测中：已扫描近 ' + scan.scanned + ' 块，跟踪 ' + Object.keys(tr.projects).length + ' 个相关合约（未达标不显示）';
   }
 
   async function updateSolTracker(k, reading) {
@@ -586,42 +678,48 @@
     if (!tr) return;
     var now = Date.now();
     var ps = (reading.programs || []).filter(function (p) { return !SOL_INFRA[p.program]; }).slice(0, 3);
+    var seen = {};
     for (var i = 0; i < ps.length; i++) {
       var p = ps[i];
+      seen[p.program] = 1;
       var known = SOL_KNOWN[p.program];
-      // Solana: hard to classify reliably → OTHER unless known DEX/launchpad hint
       var kind = 'OTHER';
-      if (known && /pump|raydium|orca|jupiter|meteora/i.test(known)) kind = 'TOKEN'; // trading venue / launchpad activity
+      if (known && /pump|raydium|orca|jupiter|meteora/i.test(known)) kind = 'TOKEN';
       var proj = ensureProject(tr, p.program, {
         address: p.program,
         kind: kind,
         name: known ? known + '（程序）' : null,
         mintSite: null,
+        twitter: null,
         explorer: 'https://solscan.io/account/' + p.program,
         summary: 'Solana 程序级归因；程序 ≠ 具体 mint 项目，分类可能不准'
       });
-      mergeParticipants(proj, p.signers || {}, now);
+      mergeSeen(proj, p.signers || {});
       if (kind === 'TOKEN') {
-        // program id is not a mint — cannot get a meaningful token price from program ID
         proj.priceUnknown = true;
-        // do not fire token price alerts without a mint address
+        proj.priceBootstrapped = true;
       } else {
-        var hits = evalParticipantAlerts(k, proj, now);
+        var hits = evalParticipantAlerts(proj);
         for (var hi = 0; hi < hits.length; hi++) pushAlert(k, proj, hits[hi].n, hits[hi].reason);
       }
     }
+    Object.keys(tr.projects).forEach(function (key) {
+      var p = tr.projects[key];
+      if (p.dropped || p.kind === 'TOKEN' || seen[key] || !p.discovered) return;
+      var hits2 = evalParticipantAlerts(p);
+      for (var h2 = 0; h2 < hits2.length; h2++) pushAlert(k, p, hits2[h2].n, hits2[h2].reason);
+    });
+    pruneDropped(tr);
     tr.lastScanAt = now;
-    tr.status = '监测中：Solana 程序级跟踪 ' + Object.keys(tr.projects).length + ' 个（分类可信度有限）';
+    tr.status = '监测中：Solana 程序级跟踪 ' + Object.keys(tr.projects).length + ' 个（未达标不显示；分类可信度有限）';
   }
 
-  // BTC: cluster inscriptions / runes; unique addresses from vins
   function parseInscriptionBody(witnessHex) {
     try {
       var hex = witnessHex;
       var marker = '0063036f7264';
       var idx = hex.indexOf(marker);
       if (idx < 0) return null;
-      // very light parse: look for JSON-ish ascii in remaining hex
       var rest = hex.slice(idx + marker.length);
       var bytes = [];
       for (var i = 0; i + 1 < Math.min(rest.length, 800); i += 2) bytes.push(parseInt(rest.substr(i, 2), 16));
@@ -651,8 +749,7 @@
     try {
       var tip = await (await fetch('https://mempool.space/api/blocks/tip/height', { cache: 'no-store' })).json();
       var height = typeof tip === 'number' ? tip : Number(tip);
-      var clusters = {}; // key -> {participants, n, fees, label, kind}
-      // scan last 1 block fully (25-tx pages) — keep light for browser
+      var clusters = {};
       var blockHash = await (await fetch('https://mempool.space/api/block-height/' + height, { cache: 'no-store' })).text();
       for (var start = 0; start < 150; start += 25) {
         var arr;
@@ -687,22 +784,32 @@
         });
         if (arr.length < 25) break;
       }
+      var seen = {};
       Object.keys(clusters).forEach(function (key) {
         var cl = clusters[key];
+        seen[key] = 1;
         var proj = ensureProject(tr, key, {
           address: key,
           kind: 'BTC',
           name: cl.label,
           mintSite: null,
+          twitter: null,
           explorer: 'https://mempool.space/block/' + height,
           summary: 'BTC 按相似铭文/符文交易聚类；单个地址反复操作只计一次'
         });
-        mergeParticipants(proj, cl.participants, now);
-        var hits = evalParticipantAlerts('BTC', proj, now);
+        mergeSeen(proj, cl.participants);
+        var hits = evalParticipantAlerts(proj);
         for (var hi = 0; hi < hits.length; hi++) pushAlert('BTC', proj, hits[hi].n, hits[hi].reason);
       });
+      Object.keys(tr.projects).forEach(function (key) {
+        var p = tr.projects[key];
+        if (p.dropped || seen[key] || !p.discovered) return;
+        var hits2 = evalParticipantAlerts(p);
+        for (var h2 = 0; h2 < hits2.length; h2++) pushAlert('BTC', p, hits2[h2].n, hits2[h2].reason);
+      });
+      pruneDropped(tr);
       tr.lastScanAt = now;
-      tr.status = '监测中：已扫 BTC 块 ' + height + '，簇 ' + Object.keys(clusters).length;
+      tr.status = '监测中：已扫 BTC 块 ' + height + '，簇 ' + Object.keys(clusters).length + '（未达标不显示）';
     } catch (e) {
       tr.status = 'BTC 扫描失败：' + (e && e.message || e);
     }
@@ -722,51 +829,77 @@
       trackers[k].spikeReason = spike.reason;
     }
   }
-
   function maybeEndTracker(k, anomaly) {
     var tr = trackers[k];
     if (!tr) return;
     if (anomaly) { tr.lastAnomalyAt = Date.now(); return; }
-    if (Date.now() - (tr.lastAnomalyAt || tr.startedAt) > TRACK_GRACE_MS) {
-      // end session if both alerts done or timed out
-      delete trackers[k];
-    }
+    if (Date.now() - (tr.lastAnomalyAt || tr.startedAt) > TRACK_GRACE_MS) delete trackers[k];
   }
 
   // ---------- sound ----------
   var audioCtx = null;
-  function beep() {
+  function ensureAudio() {
+    audioCtx = audioCtx || new (window.AudioContext || window.webkitAudioContext)();
+    if (audioCtx.state === 'suspended') audioCtx.resume();
+    return audioCtx;
+  }
+  function beepFirst() {
     try {
-      audioCtx = audioCtx || new (window.AudioContext || window.webkitAudioContext)();
-      if (audioCtx.state === 'suspended') audioCtx.resume();
-      var t0 = audioCtx.currentTime;
-      [0, 0.22].forEach(function (dt) {
-        var o = audioCtx.createOscillator(), g = audioCtx.createGain();
-        o.type = 'sine'; o.frequency.value = 880;
-        g.gain.setValueAtTime(0.0001, t0 + dt); g.gain.exponentialRampToValueAtTime(0.3, t0 + dt + 0.02); g.gain.exponentialRampToValueAtTime(0.0001, t0 + dt + 0.18);
-        o.connect(g); g.connect(audioCtx.destination); o.start(t0 + dt); o.stop(t0 + dt + 0.2);
+      var ctx = ensureAudio();
+      var t0 = ctx.currentTime;
+      [0, 0.2, 0.4].forEach(function (dt, i) {
+        var o = ctx.createOscillator(), g = ctx.createGain();
+        o.type = 'square';
+        o.frequency.value = 980 + i * 40;
+        g.gain.setValueAtTime(0.0001, t0 + dt);
+        g.gain.exponentialRampToValueAtTime(0.55, t0 + dt + 0.02);
+        g.gain.exponentialRampToValueAtTime(0.0001, t0 + dt + 0.16);
+        o.connect(g); g.connect(ctx.destination);
+        o.start(t0 + dt); o.stop(t0 + dt + 0.18);
       });
+    } catch (e) {}
+  }
+  function alarmTone() {
+    try {
+      var ctx = ensureAudio();
+      var t0 = ctx.currentTime;
+      for (var i = 0; i < 6; i++) {
+        var dt = i * 0.18;
+        var o = ctx.createOscillator(), g = ctx.createGain();
+        o.type = 'sawtooth';
+        o.frequency.setValueAtTime(i % 2 ? 1400 : 880, t0 + dt);
+        g.gain.setValueAtTime(0.0001, t0 + dt);
+        g.gain.exponentialRampToValueAtTime(0.72, t0 + dt + 0.02);
+        g.gain.exponentialRampToValueAtTime(0.0001, t0 + dt + 0.15);
+        o.connect(g); g.connect(ctx.destination);
+        o.start(t0 + dt); o.stop(t0 + dt + 0.17);
+      }
     } catch (e) {}
   }
   function speak(text) {
     try {
       if (!('speechSynthesis' in window)) return;
       var u = new SpeechSynthesisUtterance(text);
-      u.lang = 'zh-CN'; u.rate = 1;
+      u.lang = 'zh-CN'; u.rate = 1; u.volume = 1;
       var vs = speechSynthesis.getVoices() || [];
       var zh = vs.filter(function (v) { return /^zh/i.test(v.lang); })[0];
       if (zh) u.voice = zh;
       speechSynthesis.speak(u);
     } catch (e) {}
   }
-  function announce(k) {
+  function announce(k, alertN) {
     if (!soundOn) return;
-    beep();
-    setTimeout(function () { speak(CHAINS[k].voice); }, 500);
+    var n = alertN || 1;
+    if (n >= 2) {
+      alarmTone();
+      setTimeout(function () { speak(CHAINS[k].voice); }, 1300);
+    } else {
+      beepFirst();
+      setTimeout(function () { speak(CHAINS[k].voice); }, 550);
+    }
   }
-  window.gaswatchAnnounce = function (k) { beep(); setTimeout(function () { speak(CHAINS[k].voice); }, 500); };
+  window.gaswatchAnnounce = function (k, n) { announce(k, n || 1); };
 
-  // ---------- main loop ----------
   async function seedFromHistory() {
     try {
       var h = await (await fetch('./data/history.json?ts=' + Date.now())).json();
@@ -801,13 +934,12 @@
         needTrack.push(k);
       } else {
         maybeEndTracker(k, false);
-        if (trackers[k]) needTrack.push(k); // still in grace
+        if (trackers[k]) needTrack.push(k);
       }
       samples[k].push({ t: Date.now(), gas: r.gas, util: r.util != null ? r.util : null });
       samples[k] = samples[k].slice(-LIVE_MAX);
     }
     render();
-    // attribution / graded evaluation (async, after UI update)
     for (var j = 0; j < needTrack.length; j++) {
       var kk = needTrack[j];
       try {
@@ -822,7 +954,6 @@
     render();
   }
 
-  // ---------- render ----------
   function pill(spike, tracking) {
     if (tracking) return '<span class="pill warn">监测中</span>';
     if (!spike) return '<span class="pill">未知</span>';
@@ -862,57 +993,64 @@
     if (checkErrors[k]) tip.push('本次读取失败：' + checkErrors[k]);
     return '<span class="gtag' + cls + '"' + style + ' title="' + esc(tip.join(' · ')) + '"><span class="dot"></span>' + SHORT[k] + ' ' + fmt(r.gas, d) + ' <span class="st">' + esc(unit) + (statusText(r.spike, tracking) ? ' · ' + statusText(r.spike, tracking) : '') + '</span></span>';
   }
-  function trackCard(k) {
-    var tr = trackers[k];
-    if (!tr) return '';
-    var projs = Object.keys(tr.projects).map(function (key) { return tr.projects[key]; });
-    var lines = projs.slice(0, 4).map(function (p) {
-      var cur = currentWindowUniques(p, Date.now());
-      var prev = prevWindowUniques(p, Date.now());
-      var extra = p.kind === 'TOKEN'
-        ? (p.priceUnknown ? '价格未知，不报价格警' : ('现价 $' + fmtNum(p.priceNow) + (p.priceStart != null ? ' / 起点 $' + fmtNum(p.priceStart) : '')))
-        : ('15m 唯一地址 ' + cur + '（前窗 ' + prev + '）');
-      return '<div class="body"><strong>' + esc(p.name || shortA(p.address)) + '</strong> · ' + esc(KIND_LABEL[p.kind] || p.kind) +
-        (p.firstAlert ? ' · 已第1次' : '') + (p.secondAlert ? ' · 已第2次' : '') +
-        '<br>' + esc(extra) + '</div>';
-    }).join('');
-    return '<article class="alert" style="border-style:dashed"><div class="head"><span class="title" style="color:var(--warn)">监测中（未达报警条件）</span> <span class="pill warn">不播报</span></div>' +
-      '<div class="body">' + esc(tr.status || '跟踪 gas 异动相关项目') + '</div>' +
-      (tr.spikeReason ? '<div class="body">触发监测：' + esc(tr.spikeReason) + '</div>' : '') +
-      lines +
-      '<div class="foot"><span>gas 异动本身不报警；达分级条件才报警并播报</span></div></article>';
-  }
+
   function column(k) {
     var c = CHAINS[k], r = reading(k);
-    var items = liveAlerts.concat(serverAlerts).filter(function (a) { return a.chain === k; });
+    var items = liveAlerts.concat(serverAlerts).filter(function (a) {
+      return a.chain === k && a.graded && a.alertN >= 1 && a.title !== 'gas异常';
+    });
+    // de-dupe by chain+contract+alertN preferring live
+    var seen = {};
+    items = items.filter(function (a) {
+      var key = a.chain + '|' + (a.contract || a.project) + '|a' + a.alertN;
+      if (seen[key]) return false;
+      seen[key] = 1;
+      return true;
+    });
     var sub = [];
     if (r) {
       if (r.util != null) sub.push('利用率 ' + (r.util * 100).toFixed(1) + '%');
       if (r.baseFee != null && !(k === 'BSC' && r.baseFee === 0)) sub.push('baseFee ' + fmt(r.baseFee, 3));
     }
     if (checkErrors[k]) sub.push('读取失败');
-    var body = trackCard(k) + (items.length ? items.map(alertHtml).join('') : (!trackers[k] ? '<div class="empty">暂无告警</div>' : ''));
+    var body = items.length ? items.map(alertHtml).join('') : '<div class="empty">暂无告警</div>';
     return '<section class="col" data-chain="' + k + '" style="--c:' + COLOR[k] + '"><div class="colhead"><span class="coltitle"><span class="dot"></span>' + SHORT[k] + '</span>' + pill(r ? r.spike : null, !!trackers[k]) + '</div>' +
       '<div class="colsub">' + esc(c.label) + (sub.length ? ' · ' + esc(sub.join(' · ')) : '') + '</div>' +
-      body + '</section>';
+      '<div class="col-scroll">' + body + '</div></section>';
   }
+
   function alertHtml(a) {
-    var site = a.mintSite && a.mintSite.indexOf('http') === 0 ? '<span class="site"><a href="' + esc(a.mintSite) + '" target="_blank" rel="noopener">' + esc(a.mintSite) + '</a></span>' : '<span class="site">' + esc(a.mintSite || '未找到 mint 网站') + '</span>';
+    var hot = a.alertN >= 2;
+    var siteHtml = '';
+    if (a.mintSite && a.mintSite.indexOf('http') === 0) siteHtml += '<span class="site">网站 <a href="' + esc(a.mintSite) + '" target="_blank" rel="noopener">' + esc(a.mintSite) + '</a></span>';
+    else siteHtml += '<span class="site">网站 未找到</span>';
+    if (a.twitter && a.twitter.indexOf('http') === 0) siteHtml += ' · <span class="site">推特 <a href="' + esc(a.twitter) + '" target="_blank" rel="noopener">' + esc(a.twitter) + '</a></span>';
+    else if (a.kind === 'NFT' || a.kind === 'BTC' || a.kind === 'OTHER') siteHtml += ' · <span class="site">推特 未找到</span>';
     var d = a.unit === 'gwei' ? 3 : 0;
     var kindPill = a.kind ? ' <span class="pill">' + esc(KIND_LABEL[a.kind] || a.kind) + '</span>' : '';
-    var nPill = a.alertN ? ' <span class="pill bad">第' + a.alertN + '次</span>' : '';
-    return '<article class="alert"><div class="head"><span class="title">' + esc(a.title || '分级报警') + '</span>' + kindPill + nPill + ' ' + site + (a.live ? ' <span class="pill bad">页面实时</span>' : ' <span class="pill">Actions 记录</span>') + '</div>' +
-      '<div class="body">' + esc(a.triggerReason || a.oneLiner || '') + '</div><div class="body"><strong>' + esc(a.project || '') + '</strong>' + (a.supply ? ' · ' + esc(a.supply) : '') + '</div>' +
+    var nPill = a.alertN ? ' <span class="pill ' + (hot ? 'hot' : 'bad') + '">第' + a.alertN + '次' + (hot ? ' · 重点' : '') + '</span>' : '';
+    var caHtml = '';
+    if (a.contract && isCopyableCa(a.contract)) {
+      caHtml = '<div class="body ca">CA <span class="ca-text">' + esc(a.contract) + '</span> <button type="button" class="copybtn" data-ca="' + esc(a.contract) + '">复制</button></div>';
+    } else {
+      caHtml = '<div class="body ca">CA 未找到</div>';
+    }
+    return '<article class="alert' + (hot ? ' hot' : '') + '"><div class="head"><span class="title">' + esc(a.title || '分级报警') + '</span>' + kindPill + nPill + (a.live ? ' <span class="pill bad">页面实时</span>' : ' <span class="pill">Actions 记录</span>') + '</div>' +
+      '<div class="body">' + esc(a.triggerReason || a.oneLiner || '') + '</div>' +
+      '<div class="body"><strong>' + esc(a.project || '') + '</strong>' + (a.supply ? ' · ' + esc(a.supply) : '') + '</div>' +
+      caHtml +
+      '<div class="body">' + siteHtml + '</div>' +
       '<div class="foot"><span>' + esc(a.chainLabel) + '</span><span>' + fmt(a.gas, d) + ' ' + esc(a.unit) + '</span><span>' + esc(a.timeShanghai) + ' Asia/Shanghai</span>' + (a.spikeReason ? '<span>gas：' + esc(a.spikeReason) + '</span>' : '') + (a.explorer ? ' · <a href="' + esc(a.explorer) + '" target="_blank" rel="noopener">浏览器</a>' : '') + '</div></article>';
   }
+
   function render() {
     $('cards').innerHTML = DISPLAY.map(tag).join('');
     $('cols').innerHTML = DISPLAY.map(column).join('');
     var t = lastCheck ? new Intl.DateTimeFormat('zh-CN', { timeZone: 'Asia/Shanghai', hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false }).format(lastCheck) : '—';
     var trackingN = Object.keys(trackers).length;
     $('live').innerHTML = '页面实时检测：每 30 秒一次，已检测 <strong>' + checks + '</strong> 次，最近一次 ' + t + ' Asia/Shanghai。' +
-      (trackingN ? '当前有 <strong>' + trackingN + '</strong> 条链在分级监测中。' : '') +
-      '<strong>只在本页面打开时生效。</strong>gas 异动只开始监测，不会播报；只有达到分级报警条件才播报「BTC异动」等。';
+      (trackingN ? '当前有 <strong>' + trackingN + '</strong> 条链在后台跟踪中（未达标不显示）。' : '') +
+      '<strong>只在本页面打开时生效。</strong>gas 异动只开始跟踪，不会显示或播报；只有达到分级报警条件才显示并播报「BTC异动」等。';
     $('soundBtn').textContent = soundOn ? '提示音已开启' : '开启提示音';
     $('soundBtn').classList.toggle('on', soundOn);
   }
@@ -925,24 +1063,49 @@
         fetch('./data/alerts.json?ts=' + bust).then(function (r) { return r.json(); })
       ]);
       serverStatus = res[0];
-      serverAlerts = ((res[1] && res[1].items) || []).filter(function (a) { return a.graded; });
+      serverAlerts = ((res[1] && res[1].items) || []).filter(function (a) { return a && a.graded && a.alertN >= 1; });
       $('meta').innerHTML = 'Actions 记录更新时间 <strong>' + esc(serverStatus.updatedAtShanghai) + '</strong> Asia/Shanghai · <a href="https://github.com/xuanxuan61/gas-watch">仓库</a>';
       var okb = serverStatus.okbChainChoice || {};
       $('okb').innerHTML = '选用 <strong>' + esc(okb.chosen || 'X Layer') + '</strong>（chainId ' + (okb.chainId || 196) + '，gas 代币 ' + (okb.nativeGasToken || 'OKB') + '）。' + esc(okb.reason || '') + (okb.docs ? ' <a href="' + okb.docs + '" target="_blank" rel="noopener">官方文档</a>' : '');
       $('lim').innerHTML = '<ul>' + (serverStatus.limitations || []).map(function (x) { return '<li>' + esc(x) + '</li>'; }).join('') +
-        '<li><strong>分级报警（页面实时）</strong>：gas/手续费异动只启动监测，不直接报警。NFT / 其他 / BTC：15 分钟窗口唯一参与地址 ≥8 且不少于前一窗口的 2 倍 → 第 1 次；之后唯一地址再达到第 1 次时的 2 倍 → 第 2 次。代币：相对异动起点涨 ≥30% → 第 1 次；相对第 1 次报警价再涨 ≥50% → 第 2 次；拿不到可靠价格则标明价格未知且不报价格警。</li>' +
+        '<li><strong>分级报警（页面实时）</strong>：gas 异动只启动跟踪，不显示不播报。代币：第一次检查只记起点价；之后相对起点涨 ≥30% → 第 1 次；相对第 1 次价再涨 ≥50% → 第 2 次（重点）。无价则标价格未知。NFT/其他/BTC：首次归因不显示；随后 5 次检测内新增唯一地址 ≥30 → 第 1 次；第 1 次后再 5 次内又新增 ≥100 → 第 2 次（重点）。窗口未达标则丢弃。</li>' +
         '<li>代币价格来自 DexScreener 公开接口；对不上交易对时视为价格未知。</li>' +
-        '<li>Solana 通常只能归因到程序，难以可靠区分具体代币 mint 与 NFT；分不清时归「其他」。BTC 按铭文/符文相似交易聚类，能读出 tick 才写项目名。</li>' +
-        '<li>mint 网站仅在链上元数据明确写出时展示，否则写「未找到 mint 网站」，不编造。</li></ul>';
+        '<li>Solana 通常只能归因到程序，难以可靠区分具体代币 mint 与 NFT；分不清时归「其他」。BTC 按铭文/符文相似交易聚类，Actions 侧地址统计不全，以页面实时检测为准。</li>' +
+        '<li>网站/推特仅在链上元数据明确写出时展示，否则写「未找到」，不编造。</li></ul>';
       render();
     } catch (e) { $('err').textContent = '读取 Actions 记录失败：' + e.message; $('err').classList.add('show'); }
   }
 
   function enableSound() {
     soundOn = true;
-    beep();
+    beepFirst();
     speak('提示音已开启');
     render();
+  }
+
+  function onCopyClick(ev) {
+    var btn = ev.target && ev.target.closest ? ev.target.closest('.copybtn') : null;
+    if (!btn) return;
+    var ca = btn.getAttribute('data-ca');
+    if (!ca) return;
+    function ok() {
+      btn.textContent = '已复制';
+      btn.classList.add('ok');
+      setTimeout(function () { btn.textContent = '复制'; btn.classList.remove('ok'); }, 1200);
+    }
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(ca).then(ok).catch(function () {
+        try {
+          var ta = document.createElement('textarea');
+          ta.value = ca; document.body.appendChild(ta); ta.select(); document.execCommand('copy'); document.body.removeChild(ta); ok();
+        } catch (e) {}
+      });
+    } else {
+      try {
+        var ta2 = document.createElement('textarea');
+        ta2.value = ca; document.body.appendChild(ta2); ta2.select(); document.execCommand('copy'); document.body.removeChild(ta2); ok();
+      } catch (e) {}
+    }
   }
 
   window.gaswatchLive = {
@@ -956,6 +1119,7 @@
 
   document.addEventListener('DOMContentLoaded', async function () {
     $('soundBtn').addEventListener('click', enableSound);
+    $('cols').addEventListener('click', onCopyClick);
     if ('speechSynthesis' in window) speechSynthesis.getVoices();
     await loadServer();
     await seedFromHistory();

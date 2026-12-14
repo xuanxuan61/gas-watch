@@ -214,6 +214,51 @@ async function resolveMetadata(uri, fetchText) {
   return null;
 }
 
+
+function normalizeTwitter(v) {
+  if (v == null) return null;
+  const s = String(v).trim();
+  if (!s) return null;
+  if (/^@?[A-Za-z0-9_]{1,15}$/.test(s)) return "https://x.com/" + s.replace(/^@/, "");
+  if (/^https?:\/\//i.test(s)) {
+    try {
+      const u = new URL(s);
+      if (!/(^|\.)(twitter\.com|x\.com)$/i.test(u.hostname)) return null;
+      const path = u.pathname.replace(/\/+$/, "");
+      const m = /^\/([A-Za-z0-9_]{1,15})$/.exec(path);
+      if (m) return "https://x.com/" + m[1];
+      return null;
+    } catch { return null; }
+  }
+  return null;
+}
+
+function twitterOf(meta) {
+  if (!meta || typeof meta !== "object") return null;
+  const keys = ["twitter", "twitter_url", "twitter_link", "twitter_username", "x", "x_url", "x_username"];
+  for (const k of keys) {
+    const t = normalizeTwitter(meta[k]);
+    if (t) return t;
+  }
+  if (meta.social && typeof meta.social === "object") {
+    const t = normalizeTwitter(meta.social.twitter || meta.social.x);
+    if (t) return t;
+  }
+  const arr = meta.socials || meta.social_links || meta.links;
+  if (Array.isArray(arr)) {
+    for (const item of arr) {
+      if (typeof item === "string") {
+        const t = normalizeTwitter(item);
+        if (t) return t;
+      } else if (item && typeof item === "object") {
+        const t = normalizeTwitter(item.url || item.href || item.link || item.value);
+        if (t) return t;
+      }
+    }
+  }
+  return null;
+}
+
 const SITE_KEYS = ["external_url", "external_link", "website", "site", "homepage", "home_url", "url", "mint_url", "mintUrl"];
 const BAD_HOSTS = /(^|\.)(ipfs\.io|w3\.org|github\.com|githubusercontent\.com|opensea\.io|etherscan\.io|arweave\.net|pinata\.cloud|cloudflare-ipfs\.com|mypinata\.cloud|nftstorage\.link|google\.com|x\.com|twitter\.com|discord\.gg|t\.me)$/i;
 
@@ -247,7 +292,7 @@ export async function identifyContract(caller, addr, opts = {}) {
     name: null, symbol: null, standard: null,
     totalSupply: null, maxSupply: null, decimals: null,
     via: null, tokenContract: null,
-    metadataSources: [], website: null, websiteField: null, description: null,
+    metadataSources: [], website: null, websiteField: null, twitter: null, description: null,
   };
   if (!addr || addr === "CREATE") return out;
   const infra = (INFRA[chainId] || {})[addr.toLowerCase()];
@@ -316,6 +361,8 @@ export async function identifyContract(caller, addr, opts = {}) {
     if (!out.name && typeof meta.name === "string") out.name = meta.name;
     const site = extractSite(meta);
     if (site && !out.website) { out.website = site.url; out.websiteField = src + "." + site.field; }
+    const tw = twitterOf(meta);
+    if (tw && !out.twitter) out.twitter = tw;
   }
 
   // verified source on Sourcify (free, public): look for an explicit website declaration only
