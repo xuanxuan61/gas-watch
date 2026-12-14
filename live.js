@@ -12,6 +12,10 @@
     BSC: { label: 'BSC 主网（BNB Smart Chain）', voice: 'BSC异动', unit: 'gwei', rpcs: ['https://bsc-rpc.publicnode.com', 'https://bsc-dataseed.bnbchain.org', 'https://bsc.drpc.org'], explorer: 'https://bscscan.com/address/', chainId: 56, scan: 100 }
   };
   var ORDER = ['BTC', 'ETH', 'XLAYER', 'BSC', 'BASE', 'SOL'];
+  // Display order requested by the user: BTC, ETH, BNB (= BSC), OKB, BASE, SOL.
+  var DISPLAY = ['BTC', 'ETH', 'BSC', 'XLAYER', 'BASE', 'SOL'];
+  var SHORT = { BTC: 'BTC', ETH: 'ETH', BSC: 'BNB', XLAYER: 'OKB', BASE: 'BASE', SOL: 'SOL' };
+  var COLOR = { BTC: '#f7931a', ETH: '#627eea', BSC: '#e0a800', XLAYER: '#2b2b2b', BASE: '#0052ff', SOL: '#9945ff' };
 
   var live = {};      // chain -> reading
   var samples = {};   // chain -> [{t, gas, util}]
@@ -398,22 +402,47 @@
     if (spike.reason && spike.reason.indexOf('样本不足') >= 0) return '<span class="pill warn">建基线</span>';
     return '<span class="pill ok">平稳</span>';
   }
-  function card(k) {
-    var c = CHAINS[k], r = live[k];
+  function reading(k) {
+    var r = live[k];
     if (!r) {
       var s = serverStatus && serverStatus.chains ? serverStatus.chains[k] : null;
-      if (!s) return '<div class="card"><div class="label">' + c.label + '</div><div class="value">—</div>' + (checkErrors[k] ? '<div class="row">读取失败</div>' : '') + '</div>';
+      if (!s) return null;
       r = { gas: s.gas, spike: s.spike, baseFee: s.metrics ? s.metrics.baseFeeGwei : null, util: s.metrics ? s.metrics.utilization : null, halfHourFee: s.metrics ? s.metrics.halfHourFee : null, median: s.metrics ? s.metrics.priorityFeeMedianLamports : null };
     }
+    return r;
+  }
+  function statusText(spike) {
+    if (!spike) return '';
+    if (spike.anomaly) return '异动';
+    if (spike.reason && spike.reason.indexOf('样本不足') >= 0) return '建基线';
+    return '平稳';
+  }
+  function tag(k) {
+    var c = CHAINS[k], r = reading(k);
+    var style = ' style="--c:' + COLOR[k] + '"';
+    if (!r) return '<span class="gtag"' + style + '><span class="dot"></span>' + SHORT[k] + ' —' + (checkErrors[k] ? '<span class="st">读取失败</span>' : '') + '</span>';
     var d = c.unit === 'gwei' ? (r.gas < 1 ? 4 : 2) : 0;
-    var extra = [];
-    if (r.baseFee != null && !(k === 'BSC' && r.baseFee === 0)) extra.push('baseFee ' + fmt(r.baseFee, 3) + ' gwei');
-    if (r.halfHourFee != null) extra.push('30分钟 ' + r.halfHourFee + ' sat/vB');
-    if (r.median != null) extra.push('优先费中位 ' + r.median + ' lamports');
-    if (r.util != null) extra.push('利用率 ' + (r.util * 100).toFixed(1) + '%');
-    return '<div class="card"><div class="label">' + c.label + '</div><div class="value">' + fmt(r.gas, d) + '<span class="unit">' + c.unit + '</span></div>' + pill(r.spike) +
-      '<div class="row">' + extra.join(' · ') + '</div>' + (r.spike && r.spike.baseline != null ? '<div class="row">基线中位 ' + fmt(r.spike.baseline, d) + ' ' + c.unit + ' · 样本 ' + samples[k].length + '</div>' : '') +
-      (checkErrors[k] ? '<div class="row" style="color:#ff6b6b">本次读取失败：' + esc(checkErrors[k]) + '</div>' : '') + '</div>';
+    var unit = k === 'SOL' ? 'lamports' : c.unit;
+    var cls = r.spike && r.spike.anomaly ? ' bad' : '';
+    var tip = [c.label];
+    if (r.baseFee != null && !(k === 'BSC' && r.baseFee === 0)) tip.push('baseFee ' + fmt(r.baseFee, 3) + ' gwei');
+    if (r.util != null) tip.push('利用率 ' + (r.util * 100).toFixed(1) + '%');
+    if (r.spike && r.spike.baseline != null) tip.push('基线中位 ' + fmt(r.spike.baseline, d));
+    if (checkErrors[k]) tip.push('本次读取失败：' + checkErrors[k]);
+    return '<span class="gtag' + cls + '"' + style + ' title="' + esc(tip.join(' · ')) + '"><span class="dot"></span>' + SHORT[k] + ' ' + fmt(r.gas, d) + ' <span class="st">' + esc(unit) + (statusText(r.spike) ? ' · ' + statusText(r.spike) : '') + '</span></span>';
+  }
+  function column(k) {
+    var c = CHAINS[k], r = reading(k);
+    var items = liveAlerts.concat(serverAlerts).filter(function (a) { return a.chain === k; });
+    var sub = [];
+    if (r) {
+      if (r.util != null) sub.push('利用率 ' + (r.util * 100).toFixed(1) + '%');
+      if (r.baseFee != null && !(k === 'BSC' && r.baseFee === 0)) sub.push('baseFee ' + fmt(r.baseFee, 3));
+    }
+    if (checkErrors[k]) sub.push('读取失败');
+    return '<section class="col" data-chain="' + k + '" style="--c:' + COLOR[k] + '"><div class="colhead"><span class="coltitle"><span class="dot"></span>' + SHORT[k] + '</span>' + pill(r ? r.spike : null) + '</div>' +
+      '<div class="colsub">' + esc(c.label) + (sub.length ? ' · ' + esc(sub.join(' · ')) : '') + '</div>' +
+      (items.length ? items.map(alertHtml).join('') : '<div class="empty">暂无告警</div>') + '</section>';
   }
   function alertHtml(a) {
     var site = a.mintSite && a.mintSite.indexOf('http') === 0 ? '<span class="site"><a href="' + esc(a.mintSite) + '" target="_blank" rel="noopener">' + esc(a.mintSite) + '</a></span>' : '<span class="site">' + esc(a.mintSite || '未找到 mint 网站') + '</span>';
@@ -423,13 +452,13 @@
       '<div class="foot"><span>' + esc(a.chainLabel) + '</span><span>' + fmt(a.gas, d) + ' ' + esc(a.unit) + '</span><span>' + esc(a.timeShanghai) + ' Asia/Shanghai</span>' + (a.spikeReason ? '<span>' + esc(a.spikeReason) + '</span>' : '') + (a.explorer ? ' · <a href="' + esc(a.explorer) + '" target="_blank" rel="noopener">浏览器</a>' : '') + '</div></article>';
   }
   function render() {
-    $('cards').innerHTML = ORDER.map(card).join('');
-    var items = liveAlerts.concat(serverAlerts);
-    $('alerts').innerHTML = items.length ? items.map(alertHtml).join('') : '<div class="note">暂无告警。基线积累中时不会误报。</div>';
+    $('cards').innerHTML = DISPLAY.map(tag).join('');
+    $('cols').innerHTML = DISPLAY.map(column).join('');
     var t = lastCheck ? new Intl.DateTimeFormat('zh-CN', { timeZone: 'Asia/Shanghai', hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false }).format(lastCheck) : '—';
     $('live').innerHTML = '页面实时检测：每 30 秒一次，已检测 <strong>' + checks + '</strong> 次，最近一次 ' + t + ' Asia/Shanghai。' +
       '<strong>只在本页面打开时生效，关掉或切走页面就不会每 30 秒查。</strong>GitHub Actions 作为页面没打开时的慢速记录（计划每 5 分钟，实际可能延迟）。';
     $('soundBtn').textContent = soundOn ? '提示音已开启' : '开启提示音';
+    $('soundBtn').classList.toggle('on', soundOn);
   }
 
   async function loadServer() {
