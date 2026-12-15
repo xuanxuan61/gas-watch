@@ -1,6 +1,6 @@
 {
-  "updatedAt": "2026-12-14T18:32:10.531Z",
-  "updatedAtShanghai": "2026/12/15 02:32:10",
+  "updatedAt": "2026-12-15T07:40:30.875Z",
+  "updatedAtShanghai": "2026/12/15 15:40:30",
   "timezone": "Asia/Shanghai",
   "okbChainChoice": {
     "chosen": "X Layer",
@@ -11,31 +11,33 @@
     "docs": "https://web3.okx.com/onchainos/dev-docs/xlayer/developer/build-on-xlayer/network-information"
   },
   "limitations": [
-    "不消耗 Grok/AI token；全部用公开 RPC、mempool.space、Sourcify。",
-    "项目名来自合约 name()/symbol()；铸造合约本身没有名字时，尝试 minter.token() 找到对应 NFT 合约。",
-    "mint 网站只在链上元数据（contractURI / tokenURI 的 external_url、website 等字段）或已验证源码里明确写出时才展示；很多项目（例如前端单独托管的）链上没有官网，这时写「未找到 mint 网站」。",
-    "归因优先看 NFT 铸造事件（从 0 地址转出），流动性仓位 NFT、USDT 等基础设施不会被标成 mint 项目；没有铸造事件时只能给出耗 gas 最多的合约，可信度较低。",
-    "BTC 能统计铭文/符文交易数量和手续费占比，铭文内容里能读出 BRC-20 tick 等名称；符文名称无法从免费公开接口解析。",
-    "X Layer 的 eth_gasPrice 经常长期钉在约 0.02 gwei；异动更多看区块利用率。",
-    "Solana 没有 gas price：用最近几个区块里每笔交易实付优先费的 p90（lamports）作为异动信号，并记录非投票 TPS 作为拥堵参考。归因只到程序，通常不能确认项目名或 mint 网站。",
-    "Base 按 EVM 处理：看 gasPrice/baseFee 和区块利用率，异动时按近期区块的 NFT 铸造事件和耗 gas 合约归因。",
-    "BSC（BNB Smart Chain，chainId 56）的 baseFee 为 0，gasPrice 通常停在约 0.05 gwei；异动主要看区块利用率，其次看 gasPrice 跳涨。异动时扫描近 100 个区块（BSC 出块约 0.45 秒，约 45 秒）的 NFT 铸造事件和耗 gas 合约。"
+    "不消耗 Grok/AI token；全部用公开 RPC、mempool.space、DexScreener、Sourcify。",
+    "gas/手续费异动只启动监测，不直接作为用户报警；达到分级条件才写入 graded 报警。",
+    "NFT / 其他 / BTC：15 分钟窗口唯一参与地址 ≥8 且 ≥前窗×2 → 第1次；之后 ≥第1次时×2 → 第2次。",
+    "代币：相对异动起点涨≥30% → 第1次；相对第1次报警价再涨≥50% → 第2次；无可靠 DexScreener 价格则标价格未知且不报价格警。",
+    "EVM 分类用 ERC165 / decimals；代理尽量看 EIP-1967 implementation。Solana 分不清就归其他。BTC 按铭文/符文聚类。",
+    "mint 网站只在链上元数据明确写出时展示，否则写未找到，不编造。",
+    "页面打开时每 30 秒检查（浏览器）；Actions 约每 5 分钟作慢速记录。提示音只在分级报警时播报。",
+    "X Layer 的 eth_gasPrice 常钉在约 0.02 gwei；异动更多看区块利用率。",
+    "BSC baseFee 为 0，gasPrice 常约 0.05 gwei；异动主要看利用率。",
+    "Solana 用优先费 p90；Actions 路径对唯一签名者收集有限，完整参与地址逻辑以页面实时检测为准。",
+    "BTC Actions 路径对唯一地址收集不完整；铭文 tick 能读到时写项目名，否则不编。"
   ],
   "chains": {
     "BTC": {
       "chain": "BTC",
       "chainLabel": "Bitcoin 主网",
       "unit": "sat/vB",
-      "gas": 2,
+      "gas": 3,
       "metrics": {
-        "fastestFee": 2,
+        "fastestFee": 3,
         "halfHourFee": 1,
         "hourFee": 1,
         "economyFee": 1,
         "minimumFee": 1,
         "pendingBlocks": 8,
-        "nextBlockMedianFee": 1.2030421944383207,
-        "nextBlockTxCount": 4194
+        "nextBlockMedianFee": 2.004206467443695,
+        "nextBlockTxCount": 3756
       },
       "source": "https://mempool.space/api",
       "explorer": "https://mempool.space/",
@@ -52,59 +54,59 @@
       "chainLabel": "Ethereum 主网",
       "unit": "gwei",
       "native": "ETH",
-      "gas": 0.336028892,
+      "gas": 0.069668482,
       "metrics": {
-        "gasPriceGwei": 0.336028892,
-        "baseFeeGwei": 0.336028885,
-        "blockNumber": 26630329,
-        "txCount": 164,
-        "gasUsed": 16421314,
+        "gasPriceGwei": 0.069668482,
+        "baseFeeGwei": 0.069668277,
+        "blockNumber": 26634267,
+        "txCount": 383,
+        "gasUsed": 51985083,
         "gasLimit": 60000000,
-        "utilization": 0.2736885666666667,
+        "utilization": 0.86641805,
         "feeHistoryBaseFees": [
-          0.323460557,
-          0.312537274,
-          0.307528779,
-          0.291999424,
-          0.286181636,
-          0.288685669,
-          0.290728365,
-          0.262872847,
-          0.282525498,
-          0.317840856,
-          0.329793362,
-          0.297188169,
-          0.27158701,
-          0.291441268,
-          0.327639939,
-          0.340666125,
-          0.336164048,
-          0.341648091,
-          0.33461802,
-          0.336028885,
-          0.317017091
+          0.080090772,
+          0.078275191,
+          0.081697683,
+          0.080663252,
+          0.079642543,
+          0.078637569,
+          0.074948964,
+          0.072819816,
+          0.076718115,
+          0.079180672,
+          0.080324575,
+          0.081765976,
+          0.075807945,
+          0.080482037,
+          0.073230814,
+          0.066107089,
+          0.069515622,
+          0.069433246,
+          0.062108205,
+          0.069668277,
+          0.076050205
         ],
         "feeHistoryUtil": [
-          0.36491975,
-          0.4358989,
-          0.29801103333333334,
-          0.420304107637912,
-          0.5349992082492478,
-          0.5283034,
-          0.11674853333333333,
-          0.7990442166666667,
-          0.9999953454546814,
-          0.6504212679002045,
-          0.1045379,
-          0.15542155,
-          0.7924183833333334,
-          0.9968228640875436,
-          0.6590304927456347,
-          0.44713795,
-          0.5652543666666666,
-          0.41769225,
-          0.5168653833333333,
-          0.2736885666666667
+          0.40932379051650003,
+          0.6748953823012264,
+          0.4493532,
+          0.44938415,
+          0.44952573333333334,
+          0.3123743666666667,
+          0.3863681,
+          0.7141340166666666,
+          0.6283951,
+          0.5577869833333333,
+          0.57177885,
+          0.20853248333333332,
+          0.7466280833333333,
+          0.1396103508279285,
+          0.11088920534474508,
+          0.7062431166666666,
+          0.49526,
+          0.07800956666666667,
+          0.9868968833333334,
+          0.86641805
         ]
       },
       "source": "https://eth.drpc.org",
@@ -112,186 +114,12 @@
       "explorerAddr": "https://etherscan.io/address/{addr}",
       "rpcUsed": "https://eth.drpc.org",
       "spike": {
-        "anomaly": true,
-        "reason": "相对中位数×2（基线 0.0567 → 当前 0.3360）；绝对抬升 ≥ 0.0500（基线 0.0567）；较上次跳涨（0.0521 → 0.3360）",
-        "baseline": 0.056686061499999996,
-        "p75": 0.062054843
+        "anomaly": false,
+        "reason": "未触发阈值",
+        "baseline": 0.056803117,
+        "p75": 0.069742537
       },
-      "attribution": {
-        "scannedBlocks": 6,
-        "endBlock": 26630329,
-        "skipped": [
-          {
-            "address": "0xbd216513d74c8cf14cf4747e6aaa6420ff64ee9e",
-            "why": "流动性仓位 NFT：Uniswap v4 Positions NFT"
-          }
-        ],
-        "topContracts": [
-          {
-            "address": "0x0000000071727de22e5e9d8baf0edac6f37da032",
-            "gasUsed": 13558157,
-            "txCount": 24,
-            "uniqueSenders": 16,
-            "topSelector": "0x765e827f",
-            "method": "selector 0x765e827f",
-            "mintSelector": false,
-            "infra": "ERC-4337 EntryPoint v0.7",
-            "sampleTx": "0xf2187fa2373a418a86ccbf57abf8050d3ba888968b8c01ee3f3d6602e830b45f"
-          },
-          {
-            "address": "0xdac17f958d2ee523a2206206994597c13d831ec7",
-            "gasUsed": 13358824,
-            "txCount": 266,
-            "uniqueSenders": 218,
-            "topSelector": "0xa9059cbb",
-            "method": "transfer(address,uint256)",
-            "mintSelector": false,
-            "infra": "USDT (Tether)",
-            "sampleTx": "0x708e74cfd466992c242524be5e5a17054bee48af200999ec3f03ace43ed1fb3a"
-          },
-          {
-            "address": "0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48",
-            "gasUsed": 12368563,
-            "txCount": 262,
-            "uniqueSenders": 236,
-            "topSelector": "0xa9059cbb",
-            "method": "transfer(address,uint256)",
-            "mintSelector": false,
-            "infra": "USDC",
-            "sampleTx": "0xfbc53a73bbdae8e9f719b218ad26ede9507387e302fa79a92a9a9bb30537d558"
-          },
-          {
-            "address": "0x11239f611346620aa7404a665e8fc264a79fee51",
-            "gasUsed": 11287760,
-            "txCount": 3,
-            "uniqueSenders": 3,
-            "topSelector": "0xa22cb465",
-            "method": "setApprovalForAll(address,bool)",
-            "mintSelector": false,
-            "infra": null,
-            "sampleTx": "0x8aa70cf80208bf5e0678c4e6136cd313a03526f5c7d59b3120bafc842ab14b7e"
-          },
-          {
-            "address": "0x413579a3109dd74a509cba17179fa37896dc1db8",
-            "gasUsed": 7136992,
-            "txCount": 1,
-            "uniqueSenders": 1,
-            "topSelector": "0x60806040",
-            "method": "selector 0x60806040",
-            "mintSelector": false,
-            "infra": null,
-            "sampleTx": "0xc5d74c6059f89ba1e27cd7a070927bc8dea3f951a7599698735f31b7b543874c"
-          },
-          {
-            "address": "0xe41698520e4817b55c1841859a36847d50f0c82f",
-            "gasUsed": 6012513,
-            "txCount": 2,
-            "uniqueSenders": 1,
-            "topSelector": "0x00000000",
-            "method": "selector 0x00000000",
-            "mintSelector": false,
-            "infra": null,
-            "sampleTx": "0xbeedfc71952b583804413a3349107d76f25e814228692e9acb98120eedb7bd37"
-          }
-        ],
-        "mintCollections": [
-          {
-            "address": "0x11239f611346620aa7404a665e8fc264a79fee51",
-            "gasUsed": 11195906,
-            "txCount": 1,
-            "minted": 1,
-            "uniqueSenders": 1,
-            "blocks": [
-              26630326
-            ],
-            "calledContracts": [
-              {
-                "address": "0x11239f611346620aa7404a665e8fc264a79fee51",
-                "txCount": 1
-              }
-            ],
-            "topSelector": "0x1249c58b",
-            "sampleTx": "0xed4713c0cf33ef6e777635fc39fda2a4ca04e1201f20bead5af357018efd2716",
-            "infra": null
-          },
-          {
-            "address": "0xbd216513d74c8cf14cf4747e6aaa6420ff64ee9e",
-            "gasUsed": 351968,
-            "txCount": 1,
-            "minted": 1,
-            "uniqueSenders": 1,
-            "blocks": [
-              26630327
-            ],
-            "calledContracts": [
-              {
-                "address": "0xbd216513d74c8cf14cf4747e6aaa6420ff64ee9e",
-                "txCount": 1
-              }
-            ],
-            "topSelector": "0xdd46508f",
-            "sampleTx": "0x82c86ec76f36e37750eefe3e7c1b02c52e6413d7e5fde39707a069aed9fad23a",
-            "infra": null
-          },
-          {
-            "address": "0xcdd67a90ac2b5c49e2e65631e56ed33b0343a4d0",
-            "gasUsed": 141365,
-            "txCount": 1,
-            "minted": 2,
-            "uniqueSenders": 1,
-            "blocks": [
-              26630324
-            ],
-            "calledContracts": [
-              {
-                "address": "0x00005ea00ac477b1030ce78506496e8c2de24bf5",
-                "txCount": 1
-              }
-            ],
-            "topSelector": "0x4b61cd6f",
-            "sampleTx": "0xba82fbb6252ebfcbf05f4ff80b918ecfff7f2fdc194d512c66a1468a6e2d6b28",
-            "infra": null
-          }
-        ],
-        "top": {
-          "address": "0x11239f611346620aa7404a665e8fc264a79fee51",
-          "explorer": "https://etherscan.io/address/0x11239f611346620aa7404a665e8fc264a79fee51",
-          "method": "mint()",
-          "mintLike": true
-        },
-        "kind": "mint",
-        "identity": {
-          "address": "0x11239f611346620aa7404a665e8fc264a79fee51",
-          "name": "Neuralady",
-          "symbol": "NRLDY",
-          "standard": "ERC-721",
-          "totalSupply": "169",
-          "maxSupply": "1024",
-          "decimals": null,
-          "via": null,
-          "tokenContract": null,
-          "metadataSources": [
-            {
-              "source": "contractURI",
-              "uri": "data:application/json;base64,eyJuYW1lIjo…（链上 data URI）"
-            },
-            {
-              "source": "tokenURI(1)",
-              "uri": "data:application/json;base64,eyJuYW1lIjo…（链上 data URI）"
-            }
-          ],
-          "website": null,
-          "websiteField": null,
-          "description": "Neuralady is a collection of 1024 tiny 32×32 portraits, dreamt up on Ethereum by a little neural network.",
-          "sourcifyVerified": true
-        },
-        "projectName": "Neuralady（NRLDY）",
-        "supplyHint": "总量 1024",
-        "mintSite": null,
-        "mintSiteNote": "未找到 mint 网站（链上元数据 contractURI/tokenURI 与已验证源码中没有明确官网）",
-        "description": "Neuralady is a collection of 1024 tiny 32×32 portraits, dreamt up on Ethereum by a little neural network.",
-        "summary": "近 6 个区块（至 26630329）检测到 Neuralady（NRLDY） 的铸造事件 1 次、1 笔交易，相关交易消耗约 11,195,906 gas（约占这些区块交易 gas 的 6.5%）；交易直接调用的合约：0x1123…ee51，调用方法 mint()。"
-      }
+      "attribution": null
     },
     "XLAYER": {
       "chain": "XLAYER",
@@ -302,11 +130,11 @@
       "metrics": {
         "gasPriceGwei": 0.020000001,
         "baseFeeGwei": 0.02,
-        "blockNumber": 78504080,
-        "txCount": 23,
-        "gasUsed": 3631841,
+        "blockNumber": 78551393,
+        "txCount": 22,
+        "gasUsed": 1516832,
         "gasLimit": 210000000,
-        "utilization": 0.017294480952380953,
+        "utilization": 0.007223009523809523,
         "feeHistoryBaseFees": [
           0.02,
           0.02,
@@ -331,26 +159,26 @@
           0.02
         ],
         "feeHistoryUtil": [
-          0.006719847619047619,
-          0.01596467619047619,
-          0.013235595238095237,
-          0.006878157142857143,
-          0.012874590476190476,
-          0.03288696666666667,
-          0.01972627619047619,
-          0.011370795238095237,
-          0.019410271428571428,
-          0.007456371428571428,
-          0.009715790476190476,
-          0.008585076190476191,
-          0.008749290476190476,
-          0.007480185714285714,
-          0.005949504761904762,
-          0.005831047619047619,
-          0.006168257142857143,
-          0.010768409523809523,
-          0.017294480952380953,
-          0.011386219047619047
+          0.006000214285714286,
+          0.009319480952380952,
+          0.03184996666666667,
+          0.0058234666666666665,
+          0.009750266666666667,
+          0.011110928571428572,
+          0.0052278142857142855,
+          0.006651785714285714,
+          0.00641632380952381,
+          0.008023004761904762,
+          0.005699566666666667,
+          0.0071602857142857145,
+          0.009179171428571428,
+          0.005513480952380952,
+          0.007681290476190476,
+          0.0063642095238095235,
+          0.011061495238095237,
+          0.005272828571428571,
+          0.005395333333333334,
+          0.007223009523809523
         ]
       },
       "source": "https://rpc.xlayer.tech",
@@ -362,7 +190,7 @@
         "anomaly": false,
         "reason": "未触发阈值",
         "baseline": 0.020000001,
-        "baselineUtil": 0.006829733333333333
+        "baselineUtil": 0.007103614285714286
       },
       "attribution": null
     },
@@ -371,59 +199,59 @@
       "chainLabel": "Base 主网",
       "unit": "gwei",
       "native": "ETH",
-      "gas": 0.006002974,
+      "gas": 0.006,
       "metrics": {
-        "gasPriceGwei": 0.006002974,
-        "baseFeeGwei": 0.005000692,
-        "blockNumber": 70413710,
-        "txCount": 44,
-        "gasUsed": 10632347,
+        "gasPriceGwei": 0.006,
+        "baseFeeGwei": 0.005,
+        "blockNumber": 70650274,
+        "txCount": 23,
+        "gasUsed": 2032236,
         "gasLimit": 40000000,
-        "utilization": 0.265808675,
+        "utilization": 0.0508059,
         "feeHistoryBaseFees": [
           0.005,
           0.005,
           0.005,
           0.005,
           0.005,
-          0.005002115,
           0.005,
           0.005,
           0.005,
           0.005,
           0.005,
-          0.005001663,
-          0.005004056,
-          0.005003623,
-          0.005002502,
           0.005,
           0.005,
           0.005,
-          0.005005679,
-          0.005004686,
-          0.005002974
+          0.005,
+          0.005,
+          0.005,
+          0.005,
+          0.005,
+          0.005,
+          0.005,
+          0.005
         ],
         "feeHistoryUtil": [
-          0.049928275,
-          0.041656475,
-          0.04980755,
-          0.1745362,
-          0.28461,
-          0.057062275,
-          0.050265175,
-          0.07122875,
-          0.128047675,
-          0.069836675,
-          0.26654325,
-          0.2957188,
-          0.18265585,
-          0.15518035,
-          0.079386,
-          0.0432716,
-          0.1120398,
-          0.427183275,
-          0.160314675,
-          0.13157165
+          0.0751069,
+          0.0653541,
+          0.07076025,
+          0.012503875,
+          0.082601525,
+          0.043156475,
+          0.0522874,
+          0.033151975,
+          0.05828135,
+          0.055715225,
+          0.1620766,
+          0.1091403,
+          0.056393225,
+          0.113414925,
+          0.054161,
+          0.091927675,
+          0.08495845,
+          0.100254125,
+          0.12020105,
+          0.021012025
         ]
       },
       "source": "https://mainnet.base.org",
@@ -432,8 +260,9 @@
       "rpcUsed": "https://mainnet.base.org",
       "spike": {
         "anomaly": false,
-        "reason": "样本不足，仅记录基线",
-        "baseline": 0.006
+        "reason": "未触发阈值",
+        "baseline": 0.0060013615,
+        "p75": 0.006002723
       },
       "attribution": null
     },
@@ -446,11 +275,11 @@
       "metrics": {
         "gasPriceGwei": 0.05,
         "baseFeeGwei": 0,
-        "blockNumber": 139346210,
-        "txCount": 69,
-        "gasUsed": 13684063,
+        "blockNumber": 139451204,
+        "txCount": 101,
+        "gasUsed": 26226493,
         "gasLimit": 80000000,
-        "utilization": 0.1710507875,
+        "utilization": 0.3278311625,
         "feeHistoryBaseFees": [
           0,
           0,
@@ -475,26 +304,26 @@
           0
         ],
         "feeHistoryUtil": [
-          0.106201225,
-          0.197634175,
-          0.1975360625,
-          0.1519621875,
-          0.1824616125,
-          0.1162444125,
-          0.2220248125,
-          0.1389055875,
-          0.088827525,
-          0.1052207875,
-          0.105447975,
-          0.1162679125,
-          0.1874848375,
-          0.275001475,
-          0.1387162,
-          0.0904274625,
-          0.2046780875,
-          0.2101445875,
-          0.189531025,
-          0.1710507875
+          0.1785950125,
+          0.3075001,
+          0.22764035,
+          0.28516355,
+          0.270460025,
+          0.26968515,
+          0.2028742875,
+          0.245084325,
+          0.1278081375,
+          0.2480414625,
+          0.410421225,
+          0.2047133125,
+          0.2893717125,
+          0.18861255,
+          0.1801623875,
+          0.299579875,
+          0.3577894625,
+          0.1445915625,
+          0.3109797875,
+          0.3413800125
         ]
       },
       "source": "https://bsc-rpc.publicnode.com",
@@ -504,7 +333,7 @@
       "spike": {
         "anomaly": false,
         "reason": "样本不足，仅记录基线",
-        "baseline": null
+        "baseline": 0.05
       },
       "attribution": null
     },
@@ -512,118 +341,34 @@
       "chain": "SOL",
       "chainLabel": "Solana 主网",
       "unit": "lamports 优先费(p90)",
-      "gas": 10000,
+      "gas": 6190,
       "metrics": {
-        "priorityFeeP90Lamports": 10000,
-        "priorityFeeMedianLamports": 206,
-        "priorityFeeP99Lamports": 469999,
+        "priorityFeeP90Lamports": 6190,
+        "priorityFeeMedianLamports": 350,
+        "priorityFeeP99Lamports": 400000,
         "slots": [
-          481509955,
-          481509954,
-          481509953,
-          481509952
+          481727812,
+          481727811,
+          481727810,
+          481727809
         ],
-        "txCount": 1561,
-        "failedTxCount": 591,
-        "nonVoteTps": 1918,
+        "txCount": 1160,
+        "failedTxCount": 467,
+        "nonVoteTps": 1287,
         "signalNote": "Solana 没有 gas price。指标 = 最近几个已确认区块中，每笔交易实付优先费（手续费 − 5000×签名数）的 p90，单位 lamports。"
       },
       "source": "https://api.mainnet-beta.solana.com",
       "explorer": "https://solscan.io/",
       "spike": {
         "anomaly": false,
-        "reason": "样本不足，仅记录基线",
-        "baseline": 12321
+        "reason": "未触发阈值",
+        "baseline": 11160.5,
+        "p75": 12321
       },
       "attribution": null
     }
   },
   "errors": {},
-  "alertCount": 1,
-  "lastAlerts": [
-    {
-      "id": "ETH-1797273130531",
-      "title": "gas异常",
-      "chain": "ETH",
-      "chainLabel": "Ethereum 主网",
-      "timeShanghai": "2026/12/15 02:32:10",
-      "timeUtc": "2026-12-14T18:32:10.531Z",
-      "gas": 0.336028892,
-      "unit": "gwei",
-      "baseline": 0.056686061499999996,
-      "spikeReason": "相对中位数×2（基线 0.0567 → 当前 0.3360）；绝对抬升 ≥ 0.0500（基线 0.0567）；较上次跳涨（0.0521 → 0.3360）",
-      "project": "Neuralady（NRLDY）",
-      "mintSite": "未找到 mint 网站",
-      "oneLiner": "近 6 个区块（至 26630329）检测到 Neuralady（NRLDY） 的铸造事件 1 次、1 笔交易，相关交易消耗约 11,195,906 gas（约占这些区块交易 gas 的 6.5%）；交易直接调用的合约：0x1123…ee51，调用方法 mint()。",
-      "supply": "总量 1024",
-      "explorer": "https://etherscan.io/address/0x11239f611346620aa7404a665e8fc264a79fee51",
-      "kind": "mint",
-      "description": "Neuralady is a collection of 1024 tiny 32×32 portraits, dreamt up on Ethereum by a little neural network.",
-      "contract": "0x11239f611346620aa7404a665e8fc264a79fee51",
-      "method": "mint()",
-      "mintLike": true,
-      "forced": false,
-      "rawAttribution": {
-        "scannedBlocks": 6,
-        "topContracts": [
-          {
-            "address": "0x0000000071727de22e5e9d8baf0edac6f37da032",
-            "gasUsed": 13558157,
-            "txCount": 24,
-            "uniqueSenders": 16,
-            "topSelector": "0x765e827f",
-            "method": "selector 0x765e827f",
-            "mintSelector": false,
-            "infra": "ERC-4337 EntryPoint v0.7",
-            "sampleTx": "0xf2187fa2373a418a86ccbf57abf8050d3ba888968b8c01ee3f3d6602e830b45f"
-          },
-          {
-            "address": "0xdac17f958d2ee523a2206206994597c13d831ec7",
-            "gasUsed": 13358824,
-            "txCount": 266,
-            "uniqueSenders": 218,
-            "topSelector": "0xa9059cbb",
-            "method": "transfer(address,uint256)",
-            "mintSelector": false,
-            "infra": "USDT (Tether)",
-            "sampleTx": "0x708e74cfd466992c242524be5e5a17054bee48af200999ec3f03ace43ed1fb3a"
-          },
-          {
-            "address": "0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48",
-            "gasUsed": 12368563,
-            "txCount": 262,
-            "uniqueSenders": 236,
-            "topSelector": "0xa9059cbb",
-            "method": "transfer(address,uint256)",
-            "mintSelector": false,
-            "infra": "USDC",
-            "sampleTx": "0xfbc53a73bbdae8e9f719b218ad26ede9507387e302fa79a92a9a9bb30537d558"
-          },
-          {
-            "address": "0x11239f611346620aa7404a665e8fc264a79fee51",
-            "gasUsed": 11287760,
-            "txCount": 3,
-            "uniqueSenders": 3,
-            "topSelector": "0xa22cb465",
-            "method": "setApprovalForAll(address,bool)",
-            "mintSelector": false,
-            "infra": null,
-            "sampleTx": "0x8aa70cf80208bf5e0678c4e6136cd313a03526f5c7d59b3120bafc842ab14b7e"
-          },
-          {
-            "address": "0x413579a3109dd74a509cba17179fa37896dc1db8",
-            "gasUsed": 7136992,
-            "txCount": 1,
-            "uniqueSenders": 1,
-            "topSelector": "0x60806040",
-            "method": "selector 0x60806040",
-            "mintSelector": false,
-            "infra": null,
-            "sampleTx": "0xc5d74c6059f89ba1e27cd7a070927bc8dea3f951a7599698735f31b7b543874c"
-          }
-        ],
-        "mintSiteNote": "未找到 mint 网站（链上元数据 contractURI/tokenURI 与已验证源码中没有明确官网）"
-      }
-    }
-  ]
+  "alertCount": 0,
+  "lastAlerts": []
 }
