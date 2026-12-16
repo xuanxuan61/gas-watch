@@ -9,7 +9,7 @@
   var FIRST_ADDR_DELTA = 30;
   var SECOND_ADDR_DELTA = 100;
   var STORAGE_VER = 'v4-shelf-bust';
-  var BUILD_ID = 'hp8';
+  var BUILD_ID = 'hp9';
   var COL_MAX = 10;
   var CHAINS = {
     BTC: { label: 'Bitcoin 主网', voice: 'BTC异动', unit: 'sat/vB' },
@@ -1292,27 +1292,43 @@
       $('soundBtn').classList.toggle('on', soundOn);
     }
   }
-  // 开头的震动/嗡鸣音效（WebAudio）。若设备支持 navigator.vibrate，也一并触发。
+  // 电脑扬声器放不出原来 38–73Hz 的低频嗡鸣，所以改成电脑能听见的抖动声，并让页面跟着抖一下。
+  function shakePage() {
+    if (!vibeOn || !document.body) return;
+    document.body.classList.remove('gaswatch-shake');
+    void document.body.offsetWidth;
+    document.body.classList.add('gaswatch-shake');
+    setTimeout(function () { document.body.classList.remove('gaswatch-shake'); }, 520);
+  }
   function rumbleTone() {
     if (!vibeOn) return;
+    shakePage();
     try {
       if (navigator.vibrate) navigator.vibrate([40, 30, 50, 30, 70]);
     } catch (e) {}
     try {
       var ctx = ensureAudio();
       var t0 = ctx.currentTime;
-      for (var i = 0; i < 5; i++) {
-        var dt = i * 0.07;
-        var o = ctx.createOscillator(), g = ctx.createGain();
-        o.type = 'sawtooth';
-        o.frequency.setValueAtTime(55 + (i % 2) * 18, t0 + dt);
-        o.frequency.exponentialRampToValueAtTime(38, t0 + dt + 0.12);
-        g.gain.setValueAtTime(0.0001, t0 + dt);
-        g.gain.exponentialRampToValueAtTime(volPeak(0.48), t0 + dt + 0.015);
-        g.gain.exponentialRampToValueAtTime(0.0001, t0 + dt + 0.13);
-        o.connect(g); g.connect(ctx.destination);
-        o.start(t0 + dt); o.stop(t0 + dt + 0.14);
-      }
+      var dur = 0.46;
+      var o = ctx.createOscillator();
+      var g = ctx.createGain();
+      var lfo = ctx.createOscillator();
+      var lfoGain = ctx.createGain();
+      o.type = 'square';
+      o.frequency.setValueAtTime(210, t0);
+      o.frequency.linearRampToValueAtTime(280, t0 + dur);
+      lfo.type = 'square';
+      lfo.frequency.setValueAtTime(22, t0);
+      lfoGain.gain.setValueAtTime(volPeak(0.22), t0);
+      g.gain.setValueAtTime(volPeak(0.28), t0);
+      g.gain.setValueAtTime(volPeak(0.28), t0 + dur - 0.04);
+      g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
+      lfo.connect(lfoGain);
+      lfoGain.connect(g.gain);
+      o.connect(g);
+      g.connect(ctx.destination);
+      o.start(t0); lfo.start(t0);
+      o.stop(t0 + dur); lfo.stop(t0 + dur);
     } catch (e) {}
   }
   function beepFirst() {
@@ -1362,7 +1378,7 @@
   function announce(k, alertN) {
     if (!soundOn) return;
     var n = alertN || 1;
-    var lead = vibeOn ? 380 : 0;
+    var lead = vibeOn ? 500 : 0;
     rumbleTone();
     if (n >= 2) {
       setTimeout(function () { alarmTone(); }, lead);
@@ -1378,7 +1394,7 @@
     soundOn = true;
     syncSoundUi();
     rumbleTone();
-    var lead = vibeOn ? 380 : 0;
+    var lead = vibeOn ? 500 : 0;
     setTimeout(function () { beepFirst(); }, lead);
     setTimeout(function () { speak('BTC异动'); }, lead + 550);
   }
@@ -1800,7 +1816,7 @@
     soundOn = true;
     syncSoundUi();
     rumbleTone();
-    var lead = vibeOn ? 380 : 0;
+    var lead = vibeOn ? 500 : 0;
     setTimeout(function () { beepFirst(); }, lead);
     setTimeout(function () { speak('提示音已开启'); }, lead + 550);
     render();
