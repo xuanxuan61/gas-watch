@@ -534,7 +534,7 @@
   async function identify(rpcs, addr) {
     var key = (rpcs[0] || '') + ':' + addr;
     if (identifyCache[key]) return identifyCache[key];
-    var out = { address: addr, name: null, symbol: null, standard: null, kind: 'OTHER', totalSupply: null, website: null, twitter: null, description: null, priceToken: addr };
+    var out = { address: addr, name: null, symbol: null, standard: null, kind: 'OTHER', totalSupply: null, maxSupply: null, website: null, twitter: null, description: null, priceToken: addr };
     var target = addr;
     var name = decodeString(await call(rpcs, addr, '0x06fdde03'));
     var sym = decodeString(await call(rpcs, addr, '0x95d89b41'));
@@ -568,6 +568,10 @@
     else { out.standard = null; out.kind = 'OTHER'; }
     var ts = decodeUint(await call(rpcs, target, '0x18160ddd'));
     if (ts != null && ts < 10n ** 40n) out.totalSupply = ts.toString();
+    if (out.kind === 'NFT') {
+      var ms = decodeUint(await call(rpcs, target, '0xd5abeb01'));
+      if (ms != null && ms > 0n && ms < 10n ** 30n) out.maxSupply = ms.toString();
+    }
     var uris = [];
     var cu = decodeString(await call(rpcs, target, '0xe8a3d485')); if (cu) uris.push(cu);
     if (out.kind !== 'TOKEN') {
@@ -584,8 +588,44 @@
     identifyCache[key] = out;
     return out;
   }
+  function nftProgressPct(minted, max) {
+    var m, t;
+    try { m = BigInt(minted); t = BigInt(max); } catch (e) { return null; }
+    if (t <= 0n || m < 0n) return null;
+    for (var d = 2; d <= 6; d++) {
+      var scale = 10n ** BigInt(d);
+      var q = (m * 100n * scale) / t;
+      var rem = (m * 100n * scale) % t;
+      if (rem * 2n >= t) q += 1n;
+      if (q === 0n && m > 0n && d < 6) continue;
+      var str = q.toString();
+      while (str.length < d + 1) str = '0' + str;
+      var intp = str.slice(0, str.length - d), frac = str.slice(str.length - d).replace(/0+$/, '');
+      return frac ? intp + '.' + frac : intp;
+    }
+    return null;
+  }
+  // NFT: show total (cap) and minted progress together. max = maxSupply, minted = totalSupply().
+  function formatNftSupply(max, minted) {
+    var t = null, m = null;
+    try { if (max != null && max !== '') t = BigInt(max); } catch (e) {}
+    try { if (minted != null && minted !== '') m = BigInt(minted); } catch (e) {}
+    var totalTxt = t != null && t > 0n ? '总量 ' + t.toString() : '总量未知';
+    var mintTxt = m != null ? '已铸造 ' + m.toString() : '已铸造未知';
+    var out = totalTxt + ' · ' + mintTxt;
+    if (t != null && t > 0n && m != null) {
+      var pct = nftProgressPct(m, t);
+      if (pct != null) out += ' · 进度 ' + pct + '%';
+    }
+    return out;
+  }
   function supplyText(id) {
-    if (!id || id.kind === 'TOKEN' || !id.totalSupply) return null;
+    if (!id || id.kind === 'TOKEN') return null;
+    if (id.kind === 'NFT' || id.standard === 'ERC-721' || id.standard === 'ERC-1155') {
+      if (!id.totalSupply && !id.maxSupply) return null;
+      return formatNftSupply(id.maxSupply, id.totalSupply);
+    }
+    if (!id.totalSupply) return null;
     var v = BigInt(id.totalSupply);
     var t = '已铸造/当前供应 ' + v.toString();
     if (v >= 10000n && v % 10000n === 0n && v < 100000000n) t += '（' + (v / 10000n).toString() + 'W）';
@@ -1881,6 +1921,52 @@
     return out;
   }
 
+  // NFT supply refresh from chain, so stored/legacy cards and history also show total + minted progress.
+  var nftSupplyCache = {};
+  var nftSupplyBusy = {};
+  var NFT_SUPPLY_TTL = 60 * 1000;
+  function nftSupplyKey(chain, addr) { return chain + ':' + String(addr).toLowerCase(); }
+  function refreshNftSupply(chain, addr) {
+    var c = CHAINS[chain];
+    if (!c || !c.rpcs || !addr || !/^0x[0-9a-fA-F]{40}$/.test(addr)) return;
+    var key = nftSupplyKey(chain, addr);
+    var hit = nftSupplyCache[key];
+    if (nftSupplyBusy[key] || (hit && Date.now() - hit.at < NFT_SUPPLY_TTL)) return;
+    nftSupplyBusy[key] = 1;
+    Promise.all([call(c.rpcs, addr, '0x18160ddd'), call(c.rpcs, addr, '0xd5abeb01')]).then(function (rs) {
+      // call() returns null both on RPC failure and revert; if both null, treat as unreadable only when nothing cached
+      if (rs[0] == null && rs[1] == null) { if (!hit) return; }
+      var ts = decodeUint(rs[0] || '');
+      var ms = decodeUint(rs[1] || '');
+      var minted = ts != null && ts < 10n ** 40n ? ts.toString() : null;
+      var max = ms != null && ms > 0n && ms < 10n ** 30n ? ms.toString() : null;
+      var text = formatNftSupply(max, minted);
+      var changed = !hit || hit.text !== text;
+      nftSupplyCache[key] = { at: Date.now(), text: text };
+      if (changed) { try { render(); } catch (e) {} }
+    }).catch(function () {}).then(function () { delete nftSupplyBusy[key]; });
+  }
+  function legacyNftSupply(sup) {
+    if (!sup) return '总量未知 · 已铸造未知';
+    var str = String(sup);
+    if (/总量/.test(str) && /已铸造/.test(str)) return str;
+    var m = /^已铸造\/当前供应 (\d+)/.exec(str);
+    if (m) return '总量未知 · 已铸造 ' + m[1];
+    m = /^总量 ([\d,]+)/.exec(str);
+    if (m) return '总量 ' + m[1].replace(/,/g, '') + ' · 已铸造未知';
+    if (str === '总量未知') return '总量未知 · 已铸造未知';
+    return str;
+  }
+  function nftDisplaySupply(kind, chain, addr, sup) {
+    if (kind !== 'NFT') return sup;
+    if (addr && /^0x[0-9a-fA-F]{40}$/.test(addr)) {
+      refreshNftSupply(chain, addr);
+      var hit = nftSupplyCache[nftSupplyKey(chain, addr)];
+      if (hit) return hit.text;
+    }
+    return legacyNftSupply(sup);
+  }
+
   function watchHtml(item) {
     var k = item.chain, p = item.proj, c = CHAINS[k];
     var kind = KIND_LABEL[p.kind] || p.kind || '其他';
@@ -1910,7 +1996,7 @@
     else if (p.kind === 'NFT' || p.kind === 'BTC' || p.kind === 'OTHER') siteHtml += ' · <span class="site">推特 未找到</span>';
     return '<article class="alert watch" data-key="' + esc(k + '|w|' + (p.address || p.key || name)) + '"><div class="head"><span class="title">监测中</span> <span class="pill">' + esc(kind) + '</span> <span class="pill warn">未达标 · 不报警</span></div>' +
       '<div class="body">' + esc(detail) + '</div>' +
-      '<div class="body"><strong>' + esc(name) + '</strong>' + (p.supply ? ' · ' + esc(p.supply) : '') + '</div>' +
+      '<div class="body"><strong>' + esc(name) + '</strong>' + (function(){ var sp = nftDisplaySupply(p.kind, k, p.address, p.supply); return sp ? ' · ' + esc(sp) : ''; })() + '</div>' +
       caHtml +
       '<div class="body">' + siteHtml + '</div>' +
       '<div class="foot"><span>' + esc(c.label) + '</span>' + (p.explorer ? ' · <a href="' + esc(p.explorer) + '" target="_blank" rel="noopener">浏览器</a>' : '') + '</div>' + timeBadge(p.seenAt || (trackers[k] && trackers[k].startedAt)) + '</article>';
@@ -1976,7 +2062,7 @@
     }
     return '<article class="alert mark' + (hot ? ' hot' : '') + '" data-key="' + esc(a.chain + '|a|' + (a.contract || a.project || '') + '|' + (a.alertN || '')) + '"><div class="head">' + bang + '<span class="title">' + esc(a.title || '分级报警') + '</span>' + kindPill + nPill + (a.live ? ' <span class="pill bad">页面实时</span>' : ' <span class="pill">Actions 记录</span>') + '</div>' +
       '<div class="body">' + esc(a.triggerReason || a.oneLiner || '') + '</div>' +
-      '<div class="body"><strong>' + esc(a.project || '') + '</strong>' + (a.supply ? ' · ' + esc(a.supply) : '') + '</div>' +
+      '<div class="body"><strong>' + esc(a.project || '') + '</strong>' + (function(){ var sp = nftDisplaySupply(a.kind, a.chain, a.contract, a.supply); return sp ? ' · ' + esc(sp) : ''; })() + '</div>' +
       caHtml +
       '<div class="body">' + siteHtml + '</div>' +
       '<div class="foot"><span>' + esc(a.chainLabel) + '</span><span>' + fmt(a.gas, d) + ' ' + esc(a.unit) + '</span><span>' + esc(a.timeShanghai) + ' Asia/Shanghai</span>' + (a.spikeReason ? '<span>gas：' + esc(a.spikeReason) + '</span>' : '') + (a.explorer ? ' · <a href="' + esc(a.explorer) + '" target="_blank" rel="noopener">浏览器</a>' : '') + '</div>' + timeBadge(a.t || a.timeShanghai) + '</article>';
