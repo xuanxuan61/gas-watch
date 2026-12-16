@@ -9,7 +9,7 @@
   var FIRST_ADDR_DELTA = 30;
   var SECOND_ADDR_DELTA = 100;
   var STORAGE_VER = 'v4-shelf-bust';
-  var BUILD_ID = 'hp16';
+  var BUILD_ID = 'hp17';
   var COL_MAX = 10;
   var CHAINS = {
     BTC: { label: 'Bitcoin 主网', voice: 'BTC异动', unit: 'sat/vB' },
@@ -1548,25 +1548,29 @@
   function announce(k, alertN) {
     if (!soundOn) return;
     var n = alertN || 1;
-    var lead = vibeOn ? 900 : 0;
-    rumbleTone();
     if (n >= 2) {
-      setTimeout(function () { alarmTone(); }, lead);
-      setTimeout(function () { speakChain(k); }, lead + 1300);
+      alarmTone();
+      setTimeout(function () { speakChain(k); }, 1300);
     } else {
-      setTimeout(function () { beepFirst(); }, lead);
-      setTimeout(function () { speakChain(k); }, lead + 550);
+      beepFirst();
+      setTimeout(function () { speakChain(k); }, 550);
     }
   }
   function testAnnounce() {
-    // 测试完整提示音（含开头震动音效）；不写入告警列表 / 历史
+    // 测试第一次警告提示音；不写入告警列表 / 历史
     ensureAudio();
     soundOn = true;
     syncSoundUi();
-    rumbleTone();
-    var lead = vibeOn ? 900 : 0;
-    setTimeout(function () { beepFirst(); }, lead);
-    setTimeout(function () { speakChain('BTC'); }, lead + 550);
+    beepFirst();
+    setTimeout(function () { speakChain('BTC'); }, 550);
+  }
+  function testAnnounce2() {
+    // 测试第二次警告提示音；不写入告警列表 / 历史
+    ensureAudio();
+    soundOn = true;
+    syncSoundUi();
+    alarmTone();
+    setTimeout(function () { speakChain('BTC'); }, 1300);
   }
   function bumpVolume(delta) {
     soundVolume = Math.max(0.1, Math.min(1, Math.round((soundVolume + delta) * 10) / 10));
@@ -2033,10 +2037,8 @@
   function enableSound() {
     soundOn = true;
     syncSoundUi();
-    rumbleTone();
-    var lead = vibeOn ? 900 : 0;
-    setTimeout(function () { beepFirst(); }, lead);
-    setTimeout(function () { speak('提示音已开启'); }, lead + 550);
+    beepFirst();
+    setTimeout(function () { speak('提示音已开启'); }, 550);
     render();
   }
 
@@ -2113,9 +2115,7 @@
     booted = true;
     $('soundBtn').addEventListener('click', enableSound);
     if ($('testSoundBtn')) $('testSoundBtn').addEventListener('click', testAnnounce);
-    if ($('volDown')) $('volDown').addEventListener('click', function () { bumpVolume(-0.1); });
-    if ($('volUp')) $('volUp').addEventListener('click', function () { bumpVolume(0.1); });
-    if ($('vibeBtn')) $('vibeBtn').addEventListener('click', toggleVibe);
+    if ($('testSound2Btn')) $('testSound2Btn').addEventListener('click', testAnnounce2);
     syncSoundUi();
     $('cols').addEventListener('click', onCopyClick);
     if ($('historyList')) $('historyList').addEventListener('click', onCopyClick);

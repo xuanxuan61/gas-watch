@@ -28,7 +28,7 @@
     .sub,.meta { color:var(--muted); margin:0 0 10px; }
     .meta a, .sub a { color:var(--accent); }
     .toolbar { display:flex; flex-wrap:wrap; align-items:center; gap:8px 12px; margin:0 0 14px; }
-    #soundBtn, #testSoundBtn, #vibeBtn { padding:7px 14px; border-radius:999px; border:1.5px solid #d8d2c6; background:#fff; color:#222; font:inherit; cursor:pointer; }
+    #soundBtn, #testSoundBtn, #testSound2Btn { padding:7px 14px; border-radius:999px; border:1.5px solid #d8d2c6; background:#fff; color:#222; font:inherit; cursor:pointer; }
     #soundBtn.on { border-color:var(--ok); color:var(--ok); }
     #vibeBtn.on { border-color:var(--ok); color:var(--ok); }
     .volbtn { width:30px; height:30px; border-radius:50%; border:1.5px solid #d8d2c6; background:#fff; color:#222; font:inherit; font-weight:700; line-height:1; cursor:pointer; padding:0; display:inline-flex; align-items:center; justify-content:center; }
@@ -96,11 +96,8 @@
     <div class="toolbar">
       <button id="soundBtn" type="button">开启提示音</button>
       <button id="testSoundBtn" type="button">测试提示音</button>
-      <button id="volDown" class="volbtn" type="button" title="降低提示音量" aria-label="降低提示音量">−</button>
-      <span id="volLabel" aria-live="polite">100%</span>
-      <button id="volUp" class="volbtn" type="button" title="增加提示音量" aria-label="增加提示音量">+</button>
-      <button id="vibeBtn" type="button">震动音效：开</button>
-      <span class="sub" style="margin:0">点「开启提示音」后，只有真正达到分级报警条件才会响。完整提示音开头可有一段震动/嗡鸣音效，再播报「BTC异动」等。第 1 次较大声；第 2 次先警报声再语音，且更大声。同一项目同一档不会重复播。测试提示音不会写入列表。</span>
+      <button id="testSound2Btn" type="button">测试提示音2</button>
+      <span class="sub" style="margin:0">点「开启提示音」后，只有真正达到分级报警条件才会响。第 1 次播提示音再播报「BTC异动」等；第 2 次先警报声再语音。「测试提示音」试第一次，「测试提示音2」试第二次。同一项目同一档不会重复播。测试不会写入列表。</span>
     </div>
     <div class="note" id="live">页面实时检测准备中…</div>
     <div class="gasrow" id="cards" aria-label="各链当前 gas"></div>
@@ -133,7 +130,7 @@
   // GitHub Pages CDN caches HTML/JS ~10 minutes; bust live.js on every load so sticky old scripts stop.
   (function () {
     var s = document.createElement('script');
-    s.src = './live.js?v=hp16-' + Date.now();
+    s.src = './live.js?v=hp17-' + Date.now();
     s.async = false;
     document.head.appendChild(s);
   })();
