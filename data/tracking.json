@@ -1,7 +1,7 @@
 {
   "ETH": {
     "startedAt": 1797430979026,
-    "spikeReason": "相对中位数×2（基线 0.0621 → 当前 0.1539）；绝对抬升 ≥ 0.0500（基线 0.0621）；较上次跳涨（0.0837 → 0.1539）",
+    "spikeReason": "绝对抬升 ≥ 0.0500（基线 0.0659）",
     "projects": {
       "0x907b128337d636f72dec8ecbfcc052d32f006da9": {
         "key": "0x907b128337d636f72dec8ecbfcc052d32f006da9",
@@ -32,9 +32,111 @@
           "0x3669091f48cb28b429dafde0cef578e6efb70130": 1
         },
         "checksAfterDiscover": 0
+      },
+      "0xf263cc2deafc610e436a5764878265c57cad8875": {
+        "key": "0xf263cc2deafc610e436a5764878265c57cad8875",
+        "events": [
+          {
+            "t": 1797459387758,
+            "addr": "0xd74cb2e83ee964f80df2e4b9f76e6b19d898b2d3"
+          },
+          {
+            "t": 1797459387758,
+            "addr": "0x88accc54dfc85697a9dd816355869e4109563373"
+          },
+          {
+            "t": 1797459387758,
+            "addr": "0x6e88154ffa558e9bcdd30f29298610bb4aebe114"
+          },
+          {
+            "t": 1797459387758,
+            "addr": "0x8d622aa41a0f28c446ddd71e1d1944eebed8cf41"
+          },
+          {
+            "t": 1797459387758,
+            "addr": "0xda937193ac12bcfcb54f62879912a4c3a28dfcdb"
+          },
+          {
+            "t": 1797459387758,
+            "addr": "0xa923fbd7a87680bef040d52e87b0f05b361a5d8a"
+          },
+          {
+            "t": 1797459387758,
+            "addr": "0x119f523e4c1d4153520bdc7bd35d184150254d1a"
+          }
+        ],
+        "firstAlert": null,
+        "secondAlert": null,
+        "priceStart": null,
+        "priceNow": null,
+        "priceUnknown": true,
+        "address": "0xf263cc2deafc610e436a5764878265c57cad8875",
+        "kind": "NFT",
+        "name": "Pixelateids（PXL）",
+        "mintSite": null,
+        "twitter": null,
+        "supply": "已铸造/当前供应 181",
+        "explorer": "https://etherscan.io/address/0xf263cc2deafc610e436a5764878265c57cad8875",
+        "priceToken": "0xf263cc2deafc610e436a5764878265c57cad8875",
+        "seenAddrs": {
+          "0xd74cb2e83ee964f80df2e4b9f76e6b19d898b2d3": 1,
+          "0x88accc54dfc85697a9dd816355869e4109563373": 1,
+          "0x6e88154ffa558e9bcdd30f29298610bb4aebe114": 1,
+          "0x8d622aa41a0f28c446ddd71e1d1944eebed8cf41": 1,
+          "0xda937193ac12bcfcb54f62879912a4c3a28dfcdb": 1,
+          "0xa923fbd7a87680bef040d52e87b0f05b361a5d8a": 1,
+          "0x119f523e4c1d4153520bdc7bd35d184150254d1a": 1
+        },
+        "discovered": true,
+        "baselineAddrs": {
+          "0xd74cb2e83ee964f80df2e4b9f76e6b19d898b2d3": 1,
+          "0x88accc54dfc85697a9dd816355869e4109563373": 1,
+          "0x6e88154ffa558e9bcdd30f29298610bb4aebe114": 1,
+          "0x8d622aa41a0f28c446ddd71e1d1944eebed8cf41": 1,
+          "0xda937193ac12bcfcb54f62879912a4c3a28dfcdb": 1,
+          "0xa923fbd7a87680bef040d52e87b0f05b361a5d8a": 1,
+          "0x119f523e4c1d4153520bdc7bd35d184150254d1a": 1
+        },
+        "checksAfterDiscover": 0
       }
     },
-    "lastAnomalyAt": 1797430979026,
-    "status": "监测中 · 项目 1（未达标不写入告警）"
+    "lastAnomalyAt": 1797459387758,
+    "status": "监测中 · 项目 2（未达标不写入告警）"
+  },
+  "BTC": {
+    "startedAt": 1797459309032,
+    "spikeReason": "绝对抬升 ≥ 2.00（基线 1.00）",
+    "projects": {
+      "铭文 JSON:swornet": {
+        "key": "铭文 JSON:swornet",
+        "events": [],
+        "firstAlert": null,
+        "secondAlert": null,
+        "priceStart": null,
+        "priceNow": null,
+        "priceUnknown": true,
+        "address": "铭文 JSON:swornet",
+        "kind": "BTC",
+        "name": "swornet（铭文）",
+        "mintSite": null,
+        "explorer": "https://mempool.space/"
+      },
+      "Bitmap:Bitmap": {
+        "key": "Bitmap:Bitmap",
+        "events": [],
+        "firstAlert": null,
+        "secondAlert": null,
+        "priceStart": null,
+        "priceNow": null,
+        "priceUnknown": true,
+        "address": "Bitmap:Bitmap",
+        "kind": "BTC",
+        "name": "Bitmap（铭文）",
+        "mintSite": null,
+        "explorer": "https://mempool.space/"
+      }
+    },
+    "lastAnomalyAt": 1797459309032,
+    "status": "监测中 · 铭文簇 2（完整唯一地址请看页面 30 秒检测）"
   }
 }
