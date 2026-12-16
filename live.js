@@ -9,7 +9,7 @@
   var FIRST_ADDR_DELTA = 30;
   var SECOND_ADDR_DELTA = 100;
   var STORAGE_VER = 'v4-shelf-bust';
-  var BUILD_ID = 'hp12';
+  var BUILD_ID = 'hp13';
   var COL_MAX = 10;
   var CHAINS = {
     BTC: { label: 'Bitcoin 主网', voice: 'BTC异动', unit: 'sat/vB' },
@@ -1515,25 +1515,20 @@
     try {
       if (!('speechSynthesis' in window)) return;
       var u = new SpeechSynthesisUtterance(text);
-      u.lang = 'zh-CN'; u.rate = 0.85; u.volume = 1;
+      u.lang = 'zh-CN'; u.rate = 1; u.volume = Math.max(0, Math.min(1, soundVolume));
       var vs = speechSynthesis.getVoices() || [];
       var zh = vs.filter(function (v) { return /^zh/i.test(v.lang); })[0];
       if (zh) u.voice = zh;
       speechSynthesis.speak(u);
     } catch (e) {}
   }
-  function speakChain(k, fallback) {
-    var file = k === 'XLAYER' ? 'OKB' : k;
-    var src = './voice/' + file + '.mp3';
-    try {
-      var a = new Audio(src);
-      a.volume = Math.max(0.1, Math.min(1, soundVolume));
-      var played = a.play();
-      if (played && played.catch) played.catch(function () { speak(fallback); });
-      return;
-    } catch (e) {
-      speak(fallback);
-    }
+  var SPOKEN_CHAIN = { BTC: 'BTC', ETH: 'ETH', BSC: 'BNB', XLAYER: 'OKB', BASE: 'BASE', SOL: 'SOL' };
+  function speakChain(k) {
+    // 用回原来的浏览器语音。先单独说链名，停一下再说「异动」，避免链名被提示音盖住。
+    var name = SPOKEN_CHAIN[k] || k;
+    try { if ('speechSynthesis' in window) speechSynthesis.cancel(); } catch (e) {}
+    speak(name);
+    setTimeout(function () { speak('异动'); }, 850);
   }
   function announce(k, alertN) {
     if (!soundOn) return;
@@ -1542,10 +1537,10 @@
     rumbleTone();
     if (n >= 2) {
       setTimeout(function () { alarmTone(); }, lead);
-      setTimeout(function () { speakChain(k, CHAINS[k].voice); }, lead + 1400);
+      setTimeout(function () { speakChain(k); }, lead + 1400);
     } else {
       setTimeout(function () { beepFirst(); }, lead);
-      setTimeout(function () { speakChain(k, CHAINS[k].voice); }, lead + 800);
+      setTimeout(function () { speakChain(k); }, lead + 800);
     }
   }
   function testAnnounce() {
@@ -1556,7 +1551,7 @@
     rumbleTone();
     var lead = vibeOn ? 900 : 0;
     setTimeout(function () { beepFirst(); }, lead);
-    setTimeout(function () { speakChain('BTC', 'BTC异动'); }, lead + 800);
+    setTimeout(function () { speakChain('BTC'); }, lead + 800);
   }
   function bumpVolume(delta) {
     soundVolume = Math.max(0.1, Math.min(1, Math.round((soundVolume + delta) * 10) / 10));
