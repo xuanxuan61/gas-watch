@@ -3,6 +3,9 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
+  <meta http-equiv="Pragma" content="no-cache">
+  <meta http-equiv="Expires" content="0">
   <title>gas异常监测</title>
   <style>
     :root { color-scheme: light; --bg:#fbf9f5; --fg:#1f1f23; --muted:#7a7a82; --line:#e6e1d8; --card:#ffffff; --accent:#3b6fd8; --danger:#e0483e; --ok:#2e9d62; --warn:#b8860b; }
@@ -107,6 +110,14 @@
       </ol>
     </div>
   </main>
-  <script src="./live.js?v=hp4"></script>
+  <script>
+  // GitHub Pages CDN caches HTML/JS ~10 minutes; bust live.js on every load so sticky old scripts stop.
+  (function () {
+    var s = document.createElement('script');
+    s.src = './live.js?v=hp5-' + Date.now();
+    s.async = false;
+    document.head.appendChild(s);
+  })();
+</script>
 </body>
 </html>

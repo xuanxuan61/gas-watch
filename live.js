@@ -8,7 +8,9 @@
   var CHECK_WINDOW = 5;
   var FIRST_ADDR_DELTA = 30;
   var SECOND_ADDR_DELTA = 100;
-  var STORAGE_VER = 'v3-graded-checks';
+  var STORAGE_VER = 'v4-shelf-bust';
+  var BUILD_ID = 'hp5';
+  var COL_MAX = 10;
   var CHAINS = {
     BTC: { label: 'Bitcoin 主网', voice: 'BTC异动', unit: 'sat/vB' },
     ETH: { label: 'Ethereum 主网', voice: 'ETH异动', unit: 'gwei', rpcs: ['https://ethereum-rpc.publicnode.com', 'https://eth.drpc.org', 'https://rpc.mevblocker.io'], explorer: 'https://etherscan.io/address/', chainId: 1, scan: 6 },
@@ -27,6 +29,7 @@
   var samples = {};
   var trackers = {};
   var liveAlerts = [];
+  var recentShelf = {};
   var serverStatus = null;
   var serverAlerts = [];
   var soundOn = false;
@@ -43,13 +46,16 @@
     if (localStorage.getItem('gaswatch.ver') !== STORAGE_VER) {
       localStorage.removeItem('gaswatch.liveAlerts');
       localStorage.removeItem('gaswatch.trackers');
+      localStorage.removeItem('gaswatch.recentShelf');
       localStorage.setItem('gaswatch.ver', STORAGE_VER);
     }
   } catch (e) {}
   try { samples = JSON.parse(localStorage.getItem('gaswatch.samples') || '{}') || {}; } catch (e) { samples = {}; }
   try { trackers = JSON.parse(localStorage.getItem('gaswatch.trackers') || '{}') || {}; } catch (e) { trackers = {}; }
   try { liveAlerts = JSON.parse(localStorage.getItem('gaswatch.liveAlerts') || '[]') || []; } catch (e) { liveAlerts = []; }
+  try { recentShelf = JSON.parse(localStorage.getItem('gaswatch.recentShelf') || '{}') || {}; } catch (e) { recentShelf = {}; }
   liveAlerts = (liveAlerts || []).filter(function (a) { return a && a.graded && a.alertN >= 1; });
+  ORDER.forEach(function (k) { if (!Array.isArray(recentShelf[k])) recentShelf[k] = []; });
   ORDER.forEach(function (k) { if (!Array.isArray(samples[k])) samples[k] = []; });
 
   function $(id) { return document.getElementById(id); }
@@ -63,7 +69,32 @@
     try { localStorage.setItem('gaswatch.samples', JSON.stringify(samples)); } catch (e) {}
     try { localStorage.setItem('gaswatch.trackers', JSON.stringify(trackers)); } catch (e) {}
     try { localStorage.setItem('gaswatch.liveAlerts', JSON.stringify(liveAlerts.slice(0, 40))); } catch (e) {}
+    try { localStorage.setItem('gaswatch.recentShelf', JSON.stringify(recentShelf)); } catch (e) {}
     try { localStorage.setItem('gaswatch.honeypot', JSON.stringify(honeypotCache)); } catch (e) {}
+  }
+  // 浏览器端拿不到通用 mint 站时，仅对已人工核实的 CA 做兜底；不能覆盖以后的新项目。
+  var VERIFIED_MINT_SITES = {
+    '1:0x11239f611346620aa7404a665e8fc264a79fee51': 'https://neuralady.copylefted.com/'
+  };
+  function verifiedMintSite(chainId, addr) {
+    if (!addr) return null;
+    var low = String(addr).toLowerCase();
+    if (chainId) {
+      var hit = VERIFIED_MINT_SITES[String(chainId) + ':' + low];
+      if (hit) return hit;
+    }
+    var keys = Object.keys(VERIFIED_MINT_SITES);
+    for (var i = 0; i < keys.length; i++) {
+      if (keys[i].split(':')[1] === low) return VERIFIED_MINT_SITES[keys[i]];
+    }
+    return null;
+  }
+  function applyVerifiedSite(proj, chainKey) {
+    if (!proj || proj.mintSite && String(proj.mintSite).indexOf('http') === 0) return proj;
+    var chainId = CHAINS[chainKey] && CHAINS[chainKey].chainId;
+    var v = verifiedMintSite(chainId, proj.address);
+    if (v) proj.mintSite = v;
+    return proj;
   }
   function hpKey(chainId, addr) {
     return String(chainId) + ':' + String(addr || '').toLowerCase();
@@ -667,8 +698,14 @@
       if (seed.kind) p.kind = seed.kind;
       if (seed.supply && !p.supply) p.supply = seed.supply;
       if (!p.seenAddrs) p.seenAddrs = {};
+      p.seenAt = Date.now();
     }
-    return tr.projects[key];
+    var out = tr.projects[key];
+    if (out && !(out.mintSite && String(out.mintSite).indexOf('http') === 0)) {
+      var vs = verifiedMintSite(null, out.address);
+      if (vs) out.mintSite = vs;
+    }
+    return out;
   }
 
   function mergeSeen(proj, fromMap) {
@@ -760,7 +797,76 @@
   }
 
   function pruneDropped(tr) {
-    // 未达标的项目保留显示，但不报警。跟踪结束时随 trackers 一起清掉。
+    // 未达标的项目保留显示，但不报警。跟踪结束后项目迁入 recentShelf，避免整列突然清空。
+  }
+  function shelfKeyOf(p) {
+    return String((p && (p.address || p.key)) || '').toLowerCase();
+  }
+  function pruneShelf(k) {
+    var cutoff = Date.now() - TRACK_GRACE_MS;
+    var arr = Array.isArray(recentShelf[k]) ? recentShelf[k] : [];
+    arr = arr.filter(function (p) {
+      if (!p) return false;
+      if (p.honeypot) return false;
+      var t = p.seenAt || p.shelfAt || 0;
+      return t >= cutoff;
+    });
+    arr.sort(function (a, b) { return (b.seenAt || b.shelfAt || 0) - (a.seenAt || a.shelfAt || 0); });
+    recentShelf[k] = arr.slice(0, COL_MAX);
+  }
+  function upsertShelf(k, proj) {
+    if (!proj || !k) return;
+    if (proj.honeypot || (proj.kind === 'TOKEN' && cachedHoneypot((CHAINS[k] && CHAINS[k].chainId), proj.address))) return;
+    applyVerifiedSite(proj, k);
+    if (!Array.isArray(recentShelf[k])) recentShelf[k] = [];
+    var key = shelfKeyOf(proj);
+    if (!key) return;
+    var copy = {
+      key: proj.key || proj.address,
+      address: proj.address,
+      kind: proj.kind || 'OTHER',
+      name: proj.name || null,
+      symbol: proj.symbol || null,
+      standard: proj.standard || null,
+      mintSite: proj.mintSite || null,
+      twitter: proj.twitter || null,
+      supply: proj.supply || null,
+      explorer: proj.explorer || null,
+      priceToken: proj.priceToken || proj.address,
+      priceStart: proj.priceStart,
+      priceNow: proj.priceNow,
+      priceUnknown: proj.priceUnknown,
+      seenAddrs: proj.seenAddrs ? Object.assign({}, proj.seenAddrs) : {},
+      baselineAddrs: proj.baselineAddrs ? Object.assign({}, proj.baselineAddrs) : null,
+      discovered: !!proj.discovered,
+      dropped: !!proj.dropped,
+      firstAlert: proj.firstAlert || null,
+      honeypot: !!proj.honeypot,
+      seenAt: proj.seenAt || Date.now(),
+      shelfAt: Date.now()
+    };
+    var arr = recentShelf[k].filter(function (p) { return shelfKeyOf(p) !== key; });
+    arr.unshift(copy);
+    recentShelf[k] = arr;
+    pruneShelf(k);
+  }
+  function rememberShelfFromTracker(k) {
+    var tr = trackers[k];
+    if (!tr || !tr.projects) return;
+    Object.keys(tr.projects).forEach(function (key) {
+      var p = tr.projects[key];
+      if (!p || p.firstAlert) return; // 已报警的走 liveAlerts；货架只留监测中卡片
+      upsertShelf(k, p);
+    });
+  }
+  function syncShelfWhileTracking(k) {
+    var tr = trackers[k];
+    if (!tr || !tr.projects) return;
+    Object.keys(tr.projects).forEach(function (key) {
+      var p = tr.projects[key];
+      if (!p || p.firstAlert) return;
+      upsertShelf(k, p);
+    });
   }
 
   function pushAlert(chain, proj, n, reason) {
@@ -785,7 +891,7 @@
       triggerReason: reason,
       project: proj.name || (isCopyableCa(proj.address) ? shortA(proj.address) : (proj.address || '未知')),
       supply: proj.supply || (proj.kind === 'TOKEN' ? (proj.priceUnknown ? '价格未知' : ('现价 $' + fmtNum(proj.priceNow))) : '总量未知'),
-      mintSite: proj.mintSite || '未找到',
+      mintSite: (applyVerifiedSite(proj, chain), proj.mintSite) || '未找到',
       twitter: proj.twitter || null,
       oneLiner: reason + '。项目：' + (proj.name || shortA(proj.address)) + '（' + (KIND_LABEL[proj.kind] || proj.kind) + '）。',
       explorer: proj.explorer,
@@ -1084,7 +1190,10 @@
     var tr = trackers[k];
     if (!tr) return;
     if (anomaly) { tr.lastAnomalyAt = Date.now(); return; }
-    if (Date.now() - (tr.lastAnomalyAt || tr.startedAt) > TRACK_GRACE_MS) delete trackers[k];
+    if (Date.now() - (tr.lastAnomalyAt || tr.startedAt) > TRACK_GRACE_MS) {
+      rememberShelfFromTracker(k);
+      delete trackers[k];
+    }
   }
 
   // ---------- sound ----------
@@ -1207,9 +1316,13 @@
         else if (kk === 'SOL') await updateSolTracker(kk, live[kk]);
         else await updateEvmTracker(kk);
       } catch (e) {
-        if (trackers[kk]) trackers[kk].status = '跟踪失败：' + (e && e.message || e);
+        if (trackers[kk]) {
+          trackers[kk].status = '跟踪失败：' + (e && e.message || e);
+          try { rememberShelfFromTracker(kk); } catch (e2) {}
+        }
       }
     }
+    ORDER.forEach(function (sk) { if (trackers[sk]) { try { syncShelfWhileTracking(sk); } catch (e3) {} } });
     saveState();
     render();
   }
@@ -1255,8 +1368,7 @@
 
 
 
-  var COL_MAX = 10;
-  var pointer = { x: 0, y: 0, known: false };
+    var pointer = { x: 0, y: 0, known: false };
   document.addEventListener('mousemove', function (e) {
     pointer.x = e.clientX;
     pointer.y = e.clientY;
@@ -1298,11 +1410,17 @@
   function dropExpiredAlerts() {
     var cutoff = Date.now() - TRACK_GRACE_MS;
     var before = liveAlerts.length;
+    // 解析不出时间的旧条目一律丢掉，避免电脑端刷新后仍置顶
     liveAlerts = liveAlerts.filter(function (a) {
       var t = alertTime(a);
-      return !t || t >= cutoff;
+      return t && t >= cutoff;
     });
-    return liveAlerts.length !== before;
+    var beforeSrv = serverAlerts.length;
+    serverAlerts = serverAlerts.filter(function (a) {
+      var t = alertTime(a);
+      return t && t >= cutoff;
+    });
+    return liveAlerts.length !== before || serverAlerts.length !== beforeSrv;
   }
   function trimChainCache() {
     ORDER.forEach(function (k) {
@@ -1338,23 +1456,33 @@
   }
 
   function watchItems(k) {
-    var tr = trackers[k];
-    if (!tr || !tr.projects) return [];
     var alerted = {};
     liveAlerts.concat(serverAlerts).forEach(function (a) {
-      if (a && a.chain === k && a.alertN >= 1) alerted[a.contract || ''] = 1;
+      if (a && a.chain === k && a.alertN >= 1) {
+        alerted[String(a.contract || '').toLowerCase()] = 1;
+      }
     });
     var out = [];
-    Object.keys(tr.projects).forEach(function (key) {
-      var p = tr.projects[key];
+    var seen = {};
+    function pushWatch(p, fromShelf) {
       if (!p || p.firstAlert) return;
+      applyVerifiedSite(p, k);
       if (p.honeypot || (p.kind === 'TOKEN' && cachedHoneypot((CHAINS[k] && CHAINS[k].chainId), p.address))) {
         p.honeypot = true;
         return;
       }
-      if (alerted[p.address || ''] || alerted[key]) return;
-      out.push({ chain: k, proj: p });
-    });
+      var ak = String(p.address || p.key || '').toLowerCase();
+      if (!ak || seen[ak] || alerted[ak]) return;
+      seen[ak] = 1;
+      out.push({ chain: k, proj: p, fromShelf: !!fromShelf });
+    }
+    var tr = trackers[k];
+    if (tr && tr.projects) {
+      Object.keys(tr.projects).forEach(function (key) { pushWatch(tr.projects[key], false); });
+      syncShelfWhileTracking(k);
+    }
+    pruneShelf(k);
+    (recentShelf[k] || []).forEach(function (p) { pushWatch(p, true); });
     out.sort(function (a, b) { return (b.proj.seenAt || 0) - (a.proj.seenAt || 0); });
     return out;
   }
@@ -1415,8 +1543,16 @@
     }
     if (checkErrors[k]) sub.push('读取失败');
     var watches = watchItems(k);
-    var cards = items.map(function (a) { return { alert: true, a: a, t: alertTime(a) }; }).concat(watches.map(function (w) { return { alert: false, w: w, t: w.proj.seenAt || (trTime(k)) }; }));
-    cards.sort(function (a, b) { return (b.t || 0) - (a.t || 0); });
+    var cards = items.map(function (a) { return { alert: true, a: a, t: alertTime(a) }; }).concat(watches.map(function (w) {
+      return { alert: false, w: w, t: w.proj.seenAt || w.proj.shelfAt || (trTime(k)) };
+    }));
+    cards.sort(function (a, b) {
+      var dt = (b.t || 0) - (a.t || 0);
+      if (dt) return dt;
+      // 同秒时监测中新于旧报警，避免旧报警因并列排到上面
+      if (a.alert !== b.alert) return a.alert ? 1 : -1;
+      return 0;
+    });
     cards = cards.slice(0, COL_MAX);
     var body = cards.map(function (c0) { return c0.alert ? alertHtml(c0.a) : watchHtml(c0.w); }).join('');
     if (!body) body = '<div class="empty">暂无告警</div>';
@@ -1477,7 +1613,7 @@
     });
     var t = lastCheck ? new Intl.DateTimeFormat('zh-CN', { timeZone: 'Asia/Shanghai', hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false }).format(lastCheck) : '—';
     var trackingN = Object.keys(trackers).length;
-    $('live').innerHTML = '页面实时检测：每 30 秒一次，已检测 <strong>' + checks + '</strong> 次，最近一次 ' + t + ' Asia/Shanghai。' +
+    $('live').innerHTML = '页面实时检测：每 30 秒一次，已检测 <strong>' + checks + '</strong> 次，最近一次 ' + t + ' Asia/Shanghai。脚本 <strong>' + BUILD_ID + '</strong>。' +
       (trackingN ? '当前有 <strong>' + trackingN + '</strong> 条链在后台跟踪中（未达标只显示、不报警）。' : '') +
       '<strong>只在本页面打开时生效。</strong>未达标的项目会显示，但不报警、不播报。只有达到分级报警条件才播报「BTC异动」等。';
     $('soundBtn').textContent = soundOn ? '提示音已开启' : '开启提示音';
@@ -1516,7 +1652,7 @@
         '<li>代币价格来自 DexScreener 公开接口；对不上交易对时视为价格未知。</li>' +
         '<li>代币貔貅（买得进卖不出）经 GoPlus 或 honeypot.is 确认后不显示、不报警、不播报；查不到或不确定时不按貔貅处理。结果缓存在本机，避免反复查询。</li>' +
         '<li>Solana 通常只能归因到程序，难以可靠区分具体代币 mint 与 NFT；分不清时归「其他」。BTC 按铭文/符文相似交易聚类，Actions 侧地址统计不全，以页面实时检测为准。</li>' +
-        '<li>网站/推特仅在链上元数据明确写出时展示，否则写「未找到」，不编造。</li></ul>');
+        '<li>网站/推特优先读链上元数据；OpenSea 等带 Origin 的浏览器请求常 401/CORS 失败，页面无法通用拉取。个别已人工核实的 CA 可写死网址，但不覆盖新项目。</li></ul>');
       render();
       if ($('err')) { $('err').textContent = ''; $('err').classList.remove('show'); }
     } catch (e) {
@@ -1558,7 +1694,35 @@
 
   window.gaswatchLive = {
     checkAll: checkAll,
-    state: function () { return { live: live, samples: samples, trackers: trackers, errors: checkErrors, checks: checks, liveAlerts: liveAlerts, honeypotCache: honeypotCache }; },
+    state: function () { return { live: live, samples: samples, trackers: trackers, errors: checkErrors, checks: checks, liveAlerts: liveAlerts, recentShelf: recentShelf, honeypotCache: honeypotCache, build: BUILD_ID, storageVer: STORAGE_VER }; },
+    // test helpers
+    _test: {
+      columnSort: function (alertT, watchT) {
+        var cards = [
+          { alert: true, t: alertT, label: 'alert' },
+          { alert: false, t: watchT, label: 'watch' }
+        ];
+        cards.sort(function (a, b) {
+          var dt = (b.t || 0) - (a.t || 0);
+          if (dt) return dt;
+          if (a.alert !== b.alert) return a.alert ? 1 : -1;
+          return 0;
+        });
+        return cards.map(function (c) { return c.label; });
+      },
+      maybeEndTracker: maybeEndTracker,
+      rememberShelfFromTracker: rememberShelfFromTracker,
+      watchItems: watchItems,
+      dropExpiredAlerts: dropExpiredAlerts,
+      TRACK_GRACE_MS: TRACK_GRACE_MS,
+      setTrackers: function (v) { trackers = v; },
+      setRecentShelf: function (v) { recentShelf = v; },
+      setLiveAlerts: function (v) { liveAlerts = v; },
+      getRecentShelf: function () { return recentShelf; },
+      getTrackers: function () { return trackers; },
+      getLiveAlerts: function () { return liveAlerts; },
+      verifiedMintSite: verifiedMintSite
+    },
     judge: judge,
     fetchTokenPriceUsd: fetchTokenPriceUsd,
     evalParticipantAlerts: evalParticipantAlerts,
