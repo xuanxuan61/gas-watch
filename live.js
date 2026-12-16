@@ -9,7 +9,7 @@
   var FIRST_ADDR_DELTA = 20;
   var SECOND_ADDR_DELTA = 60;
   var STORAGE_VER = 'v4-shelf-bust';
-  var BUILD_ID = 'hp23';
+  var BUILD_ID = 'hp24';
   var COL_MAX = 10;
   var CHAINS = {
     BTC: { label: 'Bitcoin 主网', voice: 'BTC异动', unit: 'sat/vB' },
@@ -1903,10 +1903,10 @@
       caHtml = '<div class="body ca">CA 未找到</div>';
     }
     var siteHtml = '';
-    if (p.mintSite && String(p.mintSite).indexOf('http') === 0) siteHtml += '<span class="site">网站 <a href="' + esc(p.mintSite) + '" target="_blank" rel="noopener">' + esc(p.mintSite) + '</a></span>';
+    if (p.mintSite && String(p.mintSite).indexOf('http') === 0) siteHtml += '<span class="site"><a href="' + esc(p.mintSite) + '" target="_blank" rel="noopener">网站</a></span>';
     else siteHtml += '<span class="site">网站 未找到</span>';
     siteHtml += marketLinkHtml(p.kind, k, p.address, p.openSeaUrl);
-    if (p.twitter && String(p.twitter).indexOf('http') === 0) siteHtml += ' · <span class="site">推特 <a href="' + esc(p.twitter) + '" target="_blank" rel="noopener">' + esc(p.twitter) + '</a></span>';
+    if (p.twitter && String(p.twitter).indexOf('http') === 0) siteHtml += ' · <span class="site"><a href="' + esc(p.twitter) + '" target="_blank" rel="noopener">推特</a></span>';
     else if (p.kind === 'NFT' || p.kind === 'BTC' || p.kind === 'OTHER') siteHtml += ' · <span class="site">推特 未找到</span>';
     return '<article class="alert watch" data-key="' + esc(k + '|w|' + (p.address || p.key || name)) + '"><div class="head"><span class="title">监测中</span> <span class="pill">' + esc(kind) + '</span> <span class="pill warn">未达标 · 不报警</span></div>' +
       '<div class="body">' + esc(detail) + '</div>' +
@@ -1959,10 +1959,10 @@
   function alertHtml(a) {
     var hot = a.alertN >= 2;
     var siteHtml = '';
-    if (a.mintSite && a.mintSite.indexOf('http') === 0) siteHtml += '<span class="site">网站 <a href="' + esc(a.mintSite) + '" target="_blank" rel="noopener">' + esc(a.mintSite) + '</a></span>';
+    if (a.mintSite && a.mintSite.indexOf('http') === 0) siteHtml += '<span class="site"><a href="' + esc(a.mintSite) + '" target="_blank" rel="noopener">网站</a></span>';
     else siteHtml += '<span class="site">网站 未找到</span>';
     siteHtml += marketLinkHtml(a.kind, a.chain, a.contract, a.openSeaUrl);
-    if (a.twitter && a.twitter.indexOf('http') === 0) siteHtml += ' · <span class="site">推特 <a href="' + esc(a.twitter) + '" target="_blank" rel="noopener">' + esc(a.twitter) + '</a></span>';
+    if (a.twitter && a.twitter.indexOf('http') === 0) siteHtml += ' · <span class="site"><a href="' + esc(a.twitter) + '" target="_blank" rel="noopener">推特</a></span>';
     else if (a.kind === 'NFT' || a.kind === 'BTC' || a.kind === 'OTHER') siteHtml += ' · <span class="site">推特 未找到</span>';
     var d = a.unit === 'gwei' ? 3 : 0;
     var kindPill = a.kind ? ' <span class="pill">' + esc(KIND_LABEL[a.kind] || a.kind) + '</span>' : '';
