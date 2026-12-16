@@ -9,7 +9,7 @@
   var FIRST_ADDR_DELTA = 30;
   var SECOND_ADDR_DELTA = 100;
   var STORAGE_VER = 'v4-shelf-bust';
-  var BUILD_ID = 'hp11';
+  var BUILD_ID = 'hp12';
   var COL_MAX = 10;
   var CHAINS = {
     BTC: { label: 'Bitcoin 主网', voice: 'BTC异动', unit: 'sat/vB' },
@@ -903,6 +903,30 @@
     });
   }
 
+
+  var DEX_CHAIN = { ETH: 'ethereum', BSC: 'bsc', BASE: 'base', XLAYER: 'xlayer', SOL: 'solana' };
+  function dexScreenerUrl(chain, addr) {
+    var slug = DEX_CHAIN[chain];
+    if (!slug || !addr) return '';
+    if (chain === 'SOL') {
+      if (!/^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(addr)) return '';
+      return 'https://dexscreener.com/solana/' + encodeURIComponent(addr);
+    }
+    if (!/^0x[0-9a-fA-F]{40}$/.test(addr)) return '';
+    return 'https://dexscreener.com/' + slug + '/' + addr;
+  }
+  function marketLinkHtml(kind, chain, addr, openSeaUrl) {
+    if (kind === 'TOKEN') {
+      var dex = dexScreenerUrl(chain, addr);
+      if (!dex) return '';
+      return ' · <span class="site"><a href="' + esc(dex) + '" target="_blank" rel="noopener">DEXSCREENER</a></span>';
+    }
+    if (kind === 'NFT' && openSeaUrl && String(openSeaUrl).indexOf('http') === 0) {
+      return ' · <span class="site"><a href="' + esc(openSeaUrl) + '" target="_blank" rel="noopener">OPENSEA</a></span>';
+    }
+    return '';
+  }
+
   function shelfKeyOf(p) {
     return String((p && (p.address || p.key)) || '').toLowerCase();
   }
@@ -959,7 +983,8 @@
     if (!tr || !tr.projects) return;
     Object.keys(tr.projects).forEach(function (key) {
       var p = tr.projects[key];
-      if (!p || p.firstAlert) return; // 已报警的走 liveAlerts；货架只留监测中卡片
+      if (!p) return;
+      // 已报警的也留在货架。报警记录丢失时，列里还能从这里把卡片补回来。
       upsertShelf(k, p);
     });
   }
@@ -968,7 +993,7 @@
     if (!tr || !tr.projects) return;
     Object.keys(tr.projects).forEach(function (key) {
       var p = tr.projects[key];
-      if (!p || p.firstAlert) return;
+      if (!p) return;
       upsertShelf(k, p);
     });
   }
@@ -1490,12 +1515,25 @@
     try {
       if (!('speechSynthesis' in window)) return;
       var u = new SpeechSynthesisUtterance(text);
-      u.lang = 'zh-CN'; u.rate = 1; u.volume = Math.max(0, Math.min(1, soundVolume));
+      u.lang = 'zh-CN'; u.rate = 0.85; u.volume = 1;
       var vs = speechSynthesis.getVoices() || [];
       var zh = vs.filter(function (v) { return /^zh/i.test(v.lang); })[0];
       if (zh) u.voice = zh;
       speechSynthesis.speak(u);
     } catch (e) {}
+  }
+  function speakChain(k, fallback) {
+    var file = k === 'XLAYER' ? 'OKB' : k;
+    var src = './voice/' + file + '.mp3';
+    try {
+      var a = new Audio(src);
+      a.volume = Math.max(0.1, Math.min(1, soundVolume));
+      var played = a.play();
+      if (played && played.catch) played.catch(function () { speak(fallback); });
+      return;
+    } catch (e) {
+      speak(fallback);
+    }
   }
   function announce(k, alertN) {
     if (!soundOn) return;
@@ -1504,10 +1542,10 @@
     rumbleTone();
     if (n >= 2) {
       setTimeout(function () { alarmTone(); }, lead);
-      setTimeout(function () { speak(CHAINS[k].voice); }, lead + 1300);
+      setTimeout(function () { speakChain(k, CHAINS[k].voice); }, lead + 1400);
     } else {
       setTimeout(function () { beepFirst(); }, lead);
-      setTimeout(function () { speak(CHAINS[k].voice); }, lead + 550);
+      setTimeout(function () { speakChain(k, CHAINS[k].voice); }, lead + 800);
     }
   }
   function testAnnounce() {
@@ -1518,7 +1556,7 @@
     rumbleTone();
     var lead = vibeOn ? 900 : 0;
     setTimeout(function () { beepFirst(); }, lead);
-    setTimeout(function () { speak('BTC异动'); }, lead + 550);
+    setTimeout(function () { speakChain('BTC', 'BTC异动'); }, lead + 800);
   }
   function bumpVolume(delta) {
     soundVolume = Math.max(0.1, Math.min(1, Math.round((soundVolume + delta) * 10) / 10));
@@ -1680,6 +1718,51 @@
   function trTime(k) {
     return (trackers[k] && trackers[k].startedAt) || 0;
   }
+  function restoreColumnAlerts() {
+    var have = {};
+    liveAlerts.forEach(function (a) {
+      if (!a) return;
+      have[historyKey(a)] = 1;
+    });
+    function take(a) {
+      if (!isHistoryAlert(a) || !alertTime(a)) return;
+      var key = historyKey(a);
+      if (have[key]) return;
+      liveAlerts.push(a);
+      have[key] = 1;
+    }
+    alertHistory.forEach(take);
+    ORDER.forEach(function (k) {
+      (recentShelf[k] || []).forEach(function (p) {
+        if (!p || !p.firstAlert || p.honeypot) return;
+        var n = p.secondAlert ? 2 : 1;
+        var fake = {
+          live: true,
+          graded: true,
+          chain: k,
+          chainLabel: CHAINS[k] ? CHAINS[k].label : k,
+          title: (KIND_LABEL[p.kind] || p.kind || '项目') + ' · 第' + n + '次报警',
+          kind: p.kind,
+          alertN: n,
+          timeShanghai: '',
+          t: (p.firstAlert && p.firstAlert.t) || p.seenAt || p.shelfAt || 0,
+          triggerReason: '此前已报警',
+          project: p.name || (isCopyableCa(p.address) ? shortA(p.address) : (p.address || '未知')),
+          supply: p.supply || null,
+          mintSite: p.mintSite || '未找到',
+          twitter: p.twitter || null,
+          openSeaUrl: p.openSeaUrl || null,
+          explorer: p.explorer,
+          contract: p.address,
+          honeypot: !!p.honeypot
+        };
+        if (!fake.t) fake.t = Date.now();
+        fake.timeShanghai = new Intl.DateTimeFormat('zh-CN', { timeZone: 'Asia/Shanghai', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false }).format(new Date(fake.t));
+        take(fake);
+      });
+    });
+    liveAlerts.sort(function (a, b) { return alertTime(b) - alertTime(a); });
+  }
   function dropExpiredAlerts() {
     var cutoff = Date.now() - TRACK_GRACE_MS;
     var before = liveAlerts.length;
@@ -1783,7 +1866,7 @@
     var siteHtml = '';
     if (p.mintSite && String(p.mintSite).indexOf('http') === 0) siteHtml += '<span class="site">网站 <a href="' + esc(p.mintSite) + '" target="_blank" rel="noopener">' + esc(p.mintSite) + '</a></span>';
     else siteHtml += '<span class="site">网站 未找到</span>';
-    if (p.openSeaUrl && String(p.openSeaUrl).indexOf('http') === 0) siteHtml += ' · <span class="site">OpenSea <a href="' + esc(p.openSeaUrl) + '" target="_blank" rel="noopener">' + esc(p.openSeaUrl) + '</a></span>';
+    siteHtml += marketLinkHtml(p.kind, k, p.address, p.openSeaUrl);
     if (p.twitter && String(p.twitter).indexOf('http') === 0) siteHtml += ' · <span class="site">推特 <a href="' + esc(p.twitter) + '" target="_blank" rel="noopener">' + esc(p.twitter) + '</a></span>';
     else if (p.kind === 'NFT' || p.kind === 'BTC' || p.kind === 'OTHER') siteHtml += ' · <span class="site">推特 未找到</span>';
     return '<article class="alert watch" data-key="' + esc(k + '|w|' + (p.address || p.key || name)) + '"><div class="head"><span class="title">监测中</span> <span class="pill">' + esc(kind) + '</span> <span class="pill warn">未达标 · 不报警</span></div>' +
@@ -1839,7 +1922,7 @@
     var siteHtml = '';
     if (a.mintSite && a.mintSite.indexOf('http') === 0) siteHtml += '<span class="site">网站 <a href="' + esc(a.mintSite) + '" target="_blank" rel="noopener">' + esc(a.mintSite) + '</a></span>';
     else siteHtml += '<span class="site">网站 未找到</span>';
-    if (a.openSeaUrl && String(a.openSeaUrl).indexOf('http') === 0) siteHtml += ' · <span class="site">OpenSea <a href="' + esc(a.openSeaUrl) + '" target="_blank" rel="noopener">' + esc(a.openSeaUrl) + '</a></span>';
+    siteHtml += marketLinkHtml(a.kind, a.chain, a.contract, a.openSeaUrl);
     if (a.twitter && a.twitter.indexOf('http') === 0) siteHtml += ' · <span class="site">推特 <a href="' + esc(a.twitter) + '" target="_blank" rel="noopener">' + esc(a.twitter) + '</a></span>';
     else if (a.kind === 'NFT' || a.kind === 'BTC' || a.kind === 'OTHER') siteHtml += ' · <span class="site">推特 未找到</span>';
     var d = a.unit === 'gwei' ? 3 : 0;
@@ -1862,6 +1945,7 @@
 
   function render() {
     syncAlertHistory();
+    restoreColumnAlerts();
     if (dropExpiredAlerts()) saveState();
     trimChainCache();
     recheckStoredTokenAlerts();
