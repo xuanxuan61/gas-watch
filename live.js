@@ -9,7 +9,7 @@
   var FIRST_ADDR_DELTA = 20;
   var SECOND_ADDR_DELTA = 60;
   var STORAGE_VER = 'v4-shelf-bust';
-  var BUILD_ID = 'hp21';
+  var BUILD_ID = 'hp22';
   var COL_MAX = 10;
   var CHAINS = {
     BTC: { label: 'Bitcoin 主网', voice: 'BTC异动', unit: 'sat/vB' },
@@ -1547,7 +1547,7 @@
       speechSynthesis.speak(u);
     } catch (e) {}
   }
-  var SPOKEN_CHAIN = { BTC: 'BTC异动', ETH: 'ETH异动', BSC: 'BNB异动', XLAYER: 'OKB异动', BASE: 'BASE异动', SOL: 'SOL异动' };
+  var SPOKEN_CHAIN = { BTC: 'BTC异动', ETH: 'E, T, H异动', BSC: 'BNB异动', XLAYER: 'OKB异动', BASE: 'BASE异动', SOL: 'SOL异动' };
   var VOICE_FILE = { BTC: 'BTC', ETH: 'ETH', BSC: 'BNB', XLAYER: 'OKB', BASE: 'BASE', SOL: 'SOL' };
   function speakChain(k) {
     // 还原成原来的整句「BTC异动」等。浏览器语音音量最高只能到 1，所以改播已经放大约 3 倍的整句录音。
