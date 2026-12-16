@@ -9,7 +9,7 @@
   var FIRST_ADDR_DELTA = 30;
   var SECOND_ADDR_DELTA = 100;
   var STORAGE_VER = 'v4-shelf-bust';
-  var BUILD_ID = 'hp5';
+  var BUILD_ID = 'hp6';
   var COL_MAX = 10;
   var CHAINS = {
     BTC: { label: 'Bitcoin 主网', voice: 'BTC异动', unit: 'sat/vB' },
@@ -1732,7 +1732,10 @@
     render: render
   };
 
-  document.addEventListener('DOMContentLoaded', async function () {
+  var booted = false;
+  async function boot() {
+    if (booted) return;
+    booted = true;
     $('soundBtn').addEventListener('click', enableSound);
     $('cols').addEventListener('click', onCopyClick);
     if ('speechSynthesis' in window) speechSynthesis.getVoices();
@@ -1741,5 +1744,8 @@
     await checkAll();
     setInterval(checkAll, INTERVAL_MS);
     setInterval(loadServer, 120000);
-  });
+  }
+  // 动态插入的 live.js 可能在 DOMContentLoaded 之后才执行，这时再监听就不会启动，页面会停在「准备中」。
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot);
+  else boot();
 })();
