@@ -6,10 +6,10 @@
   var LIVE_MAX = 240;
   var TRACK_GRACE_MS = 20 * 60 * 1000;
   var CHECK_WINDOW = 5;
-  var FIRST_ADDR_DELTA = 30;
-  var SECOND_ADDR_DELTA = 100;
+  var FIRST_ADDR_DELTA = 20;
+  var SECOND_ADDR_DELTA = 60;
   var STORAGE_VER = 'v4-shelf-bust';
-  var BUILD_ID = 'hp18';
+  var BUILD_ID = 'hp19';
   var COL_MAX = 10;
   var CHAINS = {
     BTC: { label: 'Bitcoin 主网', voice: 'BTC异动', unit: 'sat/vB' },
@@ -389,36 +389,36 @@
     var utils = prev.map(function (x) { return x.util; }).filter(function (x) { return x != null; });
     if (k === 'BTC') return detectSpike(r.gas, gases, { minAbs: 3, ratio: 2.5, absDelta: 2 });
     if (k === 'ETH') {
-      var s = detectSpike(r.gas, gases, { minAbs: 0.02, ratio: 1.6, absDelta: 0.02 });
-      if (r.util >= 0.85 && utils.length >= 4 && r.util > median(utils) + 0.10) { s.anomaly = true; s.reason = (s.reason !== '未触发阈值' && s.reason.indexOf('样本不足') < 0 ? s.reason + '；' : '') + '区块利用率飙高'; }
+      var s = detectSpike(r.gas, gases, { minAbs: 0.03, ratio: 2.0, absDelta: 0.05 });
+      if (r.util >= 0.92 && utils.length >= 4 && r.util > median(utils) + 0.15) { s.anomaly = true; s.reason = (s.reason !== '未触发阈值' && s.reason.indexOf('样本不足') < 0 ? s.reason + '；' : '') + '区块利用率飙高'; }
       return s;
     }
     if (k === 'BASE') {
-      var s2 = detectSpike(r.gas, gases, { minAbs: 0.008, ratio: 1.8, absDelta: 0.008 });
-      if (r.util >= 0.65 && utils.length >= 4 && r.util > median(utils) + 0.15) { s2.anomaly = true; s2.reason = (s2.reason !== '未触发阈值' && s2.reason.indexOf('样本不足') < 0 ? s2.reason + '；' : '') + '区块利用率飙高'; }
+      var s2 = detectSpike(r.gas, gases, { minAbs: 0.01, ratio: 2.5, absDelta: 0.02 });
+      if (r.util >= 0.8 && utils.length >= 4 && r.util > median(utils) + 0.25) { s2.anomaly = true; s2.reason = (s2.reason !== '未触发阈值' && s2.reason.indexOf('样本不足') < 0 ? s2.reason + '；' : '') + '区块利用率飙高'; }
       return s2;
     }
     if (k === 'XLAYER') {
-      var g = detectSpike(r.gas, gases, { minAbs: 0.025, ratio: 2.0, absDelta: 0.012 });
+      var g = detectSpike(r.gas, gases, { minAbs: 0.05, ratio: 3, absDelta: 0.05 });
       var ua = false, ur = '';
       if (utils.length >= 4) {
         var mu = median(utils);
-        if (r.util >= 0.20 && r.util >= mu * 1.8) { ua = true; ur = '区块利用率异动（基线 ' + fmtNum(mu) + ' → 当前 ' + fmtNum(r.util) + '）'; }
-        else if (r.util >= 0.40) { ua = true; ur = '区块利用率偏高 ' + fmtNum(r.util); }
+        if (r.util >= 0.35 && r.util >= mu * 2.5) { ua = true; ur = '区块利用率异动（基线 ' + fmtNum(mu) + ' → 当前 ' + fmtNum(r.util) + '）'; }
+        else if (r.util >= 0.6) { ua = true; ur = '区块利用率偏高 ' + fmtNum(r.util); }
       }
       return { anomaly: g.anomaly || ua, reason: [g.anomaly ? g.reason : null, ua ? ur : null].filter(Boolean).join('；') || g.reason, baseline: g.baseline };
     }
     if (k === 'BSC') {
-      var gb = detectSpike(r.gas, gases, { minAbs: 0.07, ratio: 1.5, absDelta: 0.02 });
+      var gb = detectSpike(r.gas, gases, { minAbs: 0.2, ratio: 3, absDelta: 0.15 });
       var ub = false, urb = '';
       if (utils.length >= 4) {
         var mub = median(utils);
-        if (r.util >= 0.45 && r.util >= mub * 1.8) { ub = true; urb = '区块利用率异动（基线 ' + fmtNum(mub) + ' → 当前 ' + fmtNum(r.util) + '）'; }
-        else if (r.util >= 0.65) { ub = true; urb = '区块利用率偏高 ' + fmtNum(r.util); }
+        if (r.util >= 0.6 && r.util >= mub * 2.5) { ub = true; urb = '区块利用率异动（基线 ' + fmtNum(mub) + ' → 当前 ' + fmtNum(r.util) + '）'; }
+        else if (r.util >= 0.85) { ub = true; urb = '区块利用率偏高 ' + fmtNum(r.util); }
       }
       return { anomaly: gb.anomaly || ub, reason: [gb.anomaly ? gb.reason : null, ub ? urb : null].filter(Boolean).join('；') || gb.reason, baseline: gb.baseline };
     }
-    if (k === 'SOL') return detectSpike(r.gas || 0, gases, { minAbs: 8000, ratio: 2.0, absDelta: 8000 });
+    if (k === 'SOL') return detectSpike(r.gas || 0, gases, { minAbs: 20000, ratio: 3, absDelta: 50000 });
   }
 
   var TRANSFER = '0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef';
@@ -801,16 +801,16 @@
       return out;
     }
     if (!proj.firstAlert) {
-      if (price >= proj.priceStart * 1.30) {
+      if (price >= proj.priceStart * 1.20) {
         proj.firstAlert = { t: Date.now(), price: price, priceStart: proj.priceStart };
         var pct1 = ((price / proj.priceStart - 1) * 100).toFixed(1);
-        out.push({ n: 1, reason: '相对异动开始价上涨 ' + pct1 + '%（起点 $' + fmtNum(proj.priceStart) + ' → 现价 $' + fmtNum(price) + '，阈值 ≥30%）' });
+        out.push({ n: 1, reason: '相对异动开始价上涨 ' + pct1 + '%（起点 $' + fmtNum(proj.priceStart) + ' → 现价 $' + fmtNum(price) + '，阈值 ≥20%）' });
       }
     } else if (!proj.secondAlert && proj.firstAlert.price) {
-      if (price >= proj.firstAlert.price * 1.50) {
+      if (price >= proj.firstAlert.price * 1.30) {
         proj.secondAlert = { t: Date.now(), price: price };
         var pct2 = ((price / proj.firstAlert.price - 1) * 100).toFixed(1);
-        out.push({ n: 2, reason: '相对第一次报警价再涨 ' + pct2 + '%（一报 $' + fmtNum(proj.firstAlert.price) + ' → 现价 $' + fmtNum(price) + '，阈值 ≥50%）' });
+        out.push({ n: 2, reason: '相对第一次报警价再涨 ' + pct2 + '%（一报 $' + fmtNum(proj.firstAlert.price) + ' → 现价 $' + fmtNum(price) + '，阈值 ≥30%）' });
       }
     }
     return out;
@@ -2022,7 +2022,7 @@
       var okb = serverStatus.okbChainChoice || {};
       setHtml('okb', '选用 <strong>' + esc(okb.chosen || 'X Layer') + '</strong>（chainId ' + (okb.chainId || 196) + '，gas 代币 ' + (okb.nativeGasToken || 'OKB') + '）。' + esc(okb.reason || '') + (okb.docs ? ' <a href="' + okb.docs + '" target="_blank" rel="noopener">官方文档</a>' : ''));
       setHtml('lim', '<ul>' + (serverStatus.limitations || []).map(function (x) { return '<li>' + esc(x) + '</li>'; }).join('') +
-        '<li><strong>分级报警（页面实时）</strong>：gas 异动只启动跟踪。未达标的项目会显示，但不报警、不播报。代币：第一次检查只记起点价；之后相对起点涨 ≥30% → 第 1 次；相对第 1 次价再涨 ≥50% → 第 2 次（重点）。无价则标价格未知。NFT/其他/BTC：首次归因显示为未达标，不报警；随后 5 次检测内新增唯一地址 ≥30 → 第 1 次；第 1 次后再 5 次内又新增 ≥100 → 第 2 次（重点）。窗口未达标仍显示，但不报警。</li>' +
+        '<li><strong>分级报警（页面实时）</strong>：gas 异动只启动跟踪。未达标的项目会显示，但不报警、不播报。代币：第一次检查只记起点价；之后相对起点涨 ≥20% → 第 1 次；相对第 1 次价再涨 ≥30% → 第 2 次（重点）。无价则标价格未知。NFT/其他/BTC：首次归因显示为未达标，不报警；随后 5 次检测内新增唯一地址 ≥20 → 第 1 次；第 1 次后再 5 次内又新增 ≥60 → 第 2 次（重点）。窗口未达标仍显示，但不报警。</li>' +
         '<li>代币价格来自 DexScreener 公开接口；对不上交易对时视为价格未知。</li>' +
         '<li>代币貔貅（买得进卖不出）经 GoPlus 或 honeypot.is 确认后不显示、不报警、不播报；查不到或不确定时不按貔貅处理。结果缓存在本机，避免反复查询。</li>' +
         '<li>Solana 通常只能归因到程序，难以可靠区分具体代币 mint 与 NFT；分不清时归「其他」。BTC 按铭文/符文相似交易聚类，Actions 侧地址统计不全，以页面实时检测为准。</li>' +

@@ -1,7 +1,7 @@
 // Graded alert helpers for Actions monitor (Node). Same thresholds as live.js v3.
 export const CHECK_WINDOW = 5;
-export const FIRST_ADDR_DELTA = 30;
-export const SECOND_ADDR_DELTA = 100;
+export const FIRST_ADDR_DELTA = 20;
+export const SECOND_ADDR_DELTA = 60;
 export const TRACK_GRACE_MS = 45 * 60 * 1000; // Actions is slower; keep longer
 
 export function mergeSeen(proj, addrMap) {
@@ -31,8 +31,8 @@ function countNewSince(seen, baseline) {
 /**
  * NFT / OTHER / BTC:
  * - discovery check: set baseline, no alert
- * - next 5 checks: +≥30 new unique addrs → first alert
- * - after first, next 5 checks: +≥100 new unique since first → second
+ * - next 5 checks: +≥20 new unique addrs → first alert
+ * - after first, next 5 checks: +≥60 new unique since first → second
  * - window miss → dropped (caller should prune)
  */
 export function evalParticipantAlerts(proj) {
@@ -118,7 +118,7 @@ export function evalTokenAlerts(proj, price) {
     return out;
   }
   if (!proj.firstAlert) {
-    if (price >= proj.priceStart * 1.3) {
+    if (price >= proj.priceStart * 1.2) {
       proj.firstAlert = { t: Date.now(), price, priceStart: proj.priceStart };
       const pct = ((price / proj.priceStart - 1) * 100).toFixed(1);
       out.push({
@@ -130,11 +130,11 @@ export function evalTokenAlerts(proj, price) {
           proj.priceStart +
           " → 现价 $" +
           price +
-          "，阈值 ≥30%）",
+          "，阈值 ≥20%）",
       });
     }
   } else if (!proj.secondAlert && proj.firstAlert.price) {
-    if (price >= proj.firstAlert.price * 1.5) {
+    if (price >= proj.firstAlert.price * 1.3) {
       proj.secondAlert = { t: Date.now(), price };
       const pct = ((price / proj.firstAlert.price - 1) * 100).toFixed(1);
       out.push({
@@ -146,7 +146,7 @@ export function evalTokenAlerts(proj, price) {
           proj.firstAlert.price +
           " → 现价 $" +
           price +
-          "，阈值 ≥50%）",
+          "，阈值 ≥30%）",
       });
     }
   }
