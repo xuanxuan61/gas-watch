@@ -9,7 +9,7 @@
   var FIRST_ADDR_DELTA = 30;
   var SECOND_ADDR_DELTA = 100;
   var STORAGE_VER = 'v4-shelf-bust';
-  var BUILD_ID = 'hp7';
+  var BUILD_ID = 'hp8';
   var COL_MAX = 10;
   var CHAINS = {
     BTC: { label: 'Bitcoin 主网', voice: 'BTC异动', unit: 'sat/vB' },
@@ -33,6 +33,19 @@
   var serverStatus = null;
   var serverAlerts = [];
   var soundOn = false;
+  var soundVolume = 1;
+  try {
+    var _sv = parseFloat(localStorage.getItem('gaswatch.soundVolume'));
+    if (isFinite(_sv)) soundVolume = Math.max(0.1, Math.min(1, _sv));
+  } catch (e) {}
+  var vibeOn = true;
+  try {
+    var _vo = localStorage.getItem('gaswatch.vibeOn');
+    if (_vo === '0') vibeOn = false;
+    else if (_vo === '1') vibeOn = true;
+  } catch (e) {}
+  var lastAnnounceAt = 0;
+  var lastRenderAfterAnnounceMs = null;
   var lastCheck = null;
   var checkErrors = {};
   var failStreak = {};
@@ -946,7 +959,14 @@
     liveAlerts.unshift(alert);
     liveAlerts = liveAlerts.slice(0, 40);
     rememberAlertHistory(alert);
+    var announcedAt = Date.now();
     announce(chain, n);
+    // 声音已响时立刻渲染，避免等整轮跟踪/identify 扫完才出卡片（曾出现约十秒延迟）
+    try {
+      render();
+      lastRenderAfterAnnounceMs = Date.now() - announcedAt;
+      lastAnnounceAt = announcedAt;
+    } catch (e) {}
     return alert;
   }
 
@@ -1189,14 +1209,19 @@
       Object.keys(clusters).forEach(function (key) {
         var cl = clusters[key];
         seen[key] = 1;
+        var mintSite = null;
+        if (key.indexOf('ins:BRC-20:') === 0) {
+          var tick = key.slice('ins:BRC-20:'.length);
+          if (tick) mintSite = 'https://unisat.io/brc20/' + encodeURIComponent(tick);
+        }
         var proj = ensureProject(tr, key, {
           address: key,
           kind: 'BTC',
           name: cl.label,
-          mintSite: null,
+          mintSite: mintSite,
           twitter: null,
           explorer: 'https://mempool.space/block/' + height,
-          summary: 'BTC 按相似铭文/符文交易聚类；单个地址反复操作只计一次'
+          summary: 'BTC 按相似铭文/符文交易聚类；单个地址反复操作只计一次。BRC-20 网站链到 UniSat 公开 ticker 页（由链上 tick 生成，非编造）。'
         });
         mergeSeen(proj, cl.participants);
         var hits = evalParticipantAlerts(proj);
@@ -1247,6 +1272,49 @@
     if (audioCtx.state === 'suspended') audioCtx.resume();
     return audioCtx;
   }
+  function volPeak(base) {
+    return Math.max(0.0001, Math.min(1, (base || 0.55) * soundVolume));
+  }
+  function saveSoundPrefs() {
+    try { localStorage.setItem('gaswatch.soundVolume', String(soundVolume)); } catch (e) {}
+    try { localStorage.setItem('gaswatch.vibeOn', vibeOn ? '1' : '0'); } catch (e) {}
+  }
+  function syncSoundUi() {
+    var vl = $('volLabel');
+    if (vl) vl.textContent = Math.round(soundVolume * 100) + '%';
+    var vb = $('vibeBtn');
+    if (vb) {
+      vb.textContent = vibeOn ? '震动音效：开' : '震动音效：关';
+      vb.classList.toggle('on', vibeOn);
+    }
+    if ($('soundBtn')) {
+      $('soundBtn').textContent = soundOn ? '提示音已开启' : '开启提示音';
+      $('soundBtn').classList.toggle('on', soundOn);
+    }
+  }
+  // 开头的震动/嗡鸣音效（WebAudio）。若设备支持 navigator.vibrate，也一并触发。
+  function rumbleTone() {
+    if (!vibeOn) return;
+    try {
+      if (navigator.vibrate) navigator.vibrate([40, 30, 50, 30, 70]);
+    } catch (e) {}
+    try {
+      var ctx = ensureAudio();
+      var t0 = ctx.currentTime;
+      for (var i = 0; i < 5; i++) {
+        var dt = i * 0.07;
+        var o = ctx.createOscillator(), g = ctx.createGain();
+        o.type = 'sawtooth';
+        o.frequency.setValueAtTime(55 + (i % 2) * 18, t0 + dt);
+        o.frequency.exponentialRampToValueAtTime(38, t0 + dt + 0.12);
+        g.gain.setValueAtTime(0.0001, t0 + dt);
+        g.gain.exponentialRampToValueAtTime(volPeak(0.48), t0 + dt + 0.015);
+        g.gain.exponentialRampToValueAtTime(0.0001, t0 + dt + 0.13);
+        o.connect(g); g.connect(ctx.destination);
+        o.start(t0 + dt); o.stop(t0 + dt + 0.14);
+      }
+    } catch (e) {}
+  }
   function beepFirst() {
     try {
       var ctx = ensureAudio();
@@ -1256,7 +1324,7 @@
         o.type = 'square';
         o.frequency.value = 980 + i * 40;
         g.gain.setValueAtTime(0.0001, t0 + dt);
-        g.gain.exponentialRampToValueAtTime(0.55, t0 + dt + 0.02);
+        g.gain.exponentialRampToValueAtTime(volPeak(0.55), t0 + dt + 0.02);
         g.gain.exponentialRampToValueAtTime(0.0001, t0 + dt + 0.16);
         o.connect(g); g.connect(ctx.destination);
         o.start(t0 + dt); o.stop(t0 + dt + 0.18);
@@ -1273,7 +1341,7 @@
         o.type = 'sawtooth';
         o.frequency.setValueAtTime(i % 2 ? 1400 : 880, t0 + dt);
         g.gain.setValueAtTime(0.0001, t0 + dt);
-        g.gain.exponentialRampToValueAtTime(0.72, t0 + dt + 0.02);
+        g.gain.exponentialRampToValueAtTime(volPeak(0.72), t0 + dt + 0.02);
         g.gain.exponentialRampToValueAtTime(0.0001, t0 + dt + 0.15);
         o.connect(g); g.connect(ctx.destination);
         o.start(t0 + dt); o.stop(t0 + dt + 0.17);
@@ -1284,7 +1352,7 @@
     try {
       if (!('speechSynthesis' in window)) return;
       var u = new SpeechSynthesisUtterance(text);
-      u.lang = 'zh-CN'; u.rate = 1; u.volume = 1;
+      u.lang = 'zh-CN'; u.rate = 1; u.volume = Math.max(0, Math.min(1, soundVolume));
       var vs = speechSynthesis.getVoices() || [];
       var zh = vs.filter(function (v) { return /^zh/i.test(v.lang); })[0];
       if (zh) u.voice = zh;
@@ -1294,15 +1362,38 @@
   function announce(k, alertN) {
     if (!soundOn) return;
     var n = alertN || 1;
+    var lead = vibeOn ? 380 : 0;
+    rumbleTone();
     if (n >= 2) {
-      alarmTone();
-      setTimeout(function () { speak(CHAINS[k].voice); }, 1300);
+      setTimeout(function () { alarmTone(); }, lead);
+      setTimeout(function () { speak(CHAINS[k].voice); }, lead + 1300);
     } else {
-      beepFirst();
-      setTimeout(function () { speak(CHAINS[k].voice); }, 550);
+      setTimeout(function () { beepFirst(); }, lead);
+      setTimeout(function () { speak(CHAINS[k].voice); }, lead + 550);
     }
   }
+  function testAnnounce() {
+    // 测试完整提示音（含开头震动音效）；不写入告警列表 / 历史
+    ensureAudio();
+    soundOn = true;
+    syncSoundUi();
+    rumbleTone();
+    var lead = vibeOn ? 380 : 0;
+    setTimeout(function () { beepFirst(); }, lead);
+    setTimeout(function () { speak('BTC异动'); }, lead + 550);
+  }
+  function bumpVolume(delta) {
+    soundVolume = Math.max(0.1, Math.min(1, Math.round((soundVolume + delta) * 10) / 10));
+    saveSoundPrefs();
+    syncSoundUi();
+  }
+  function toggleVibe() {
+    vibeOn = !vibeOn;
+    saveSoundPrefs();
+    syncSoundUi();
+  }
   window.gaswatchAnnounce = function (k, n) { announce(k, n || 1); };
+  window.gaswatchTestSound = testAnnounce;
 
   async function seedFromHistory() {
     try {
@@ -1662,8 +1753,7 @@
     $('live').innerHTML = '页面实时检测：每 30 秒一次，已检测 <strong>' + checks + '</strong> 次，最近一次 ' + t + ' Asia/Shanghai。脚本 <strong>' + BUILD_ID + '</strong>。' +
       (trackingN ? '当前有 <strong>' + trackingN + '</strong> 条链在后台跟踪中（未达标只显示、不报警）。' : '') +
       '<strong>只在本页面打开时生效。</strong>未达标的项目会显示，但不报警、不播报。只有达到分级报警条件才播报「BTC异动」等。';
-    $('soundBtn').textContent = soundOn ? '提示音已开启' : '开启提示音';
-    $('soundBtn').classList.toggle('on', soundOn);
+    syncSoundUi();
   }
 
   async function loadJson(url) {
@@ -1698,7 +1788,7 @@
         '<li>代币价格来自 DexScreener 公开接口；对不上交易对时视为价格未知。</li>' +
         '<li>代币貔貅（买得进卖不出）经 GoPlus 或 honeypot.is 确认后不显示、不报警、不播报；查不到或不确定时不按貔貅处理。结果缓存在本机，避免反复查询。</li>' +
         '<li>Solana 通常只能归因到程序，难以可靠区分具体代币 mint 与 NFT；分不清时归「其他」。BTC 按铭文/符文相似交易聚类，Actions 侧地址统计不全，以页面实时检测为准。</li>' +
-        '<li>网站/推特优先读链上元数据；OpenSea 等带 Origin 的浏览器请求常 401/CORS 失败，页面无法通用拉取。个别已人工核实的 CA 可写死网址，但不覆盖新项目。</li></ul>');
+        '<li>网站/推特优先读链上元数据；OpenSea / MintGo / MCT 等带登录、Cloudflare 或无 CORS 的站，浏览器跨域读不到，页面不会假装接上。BTC 的 BRC-20 若从铭文解析出 tick，会链到 UniSat 公开 ticker 页。个别已人工核实的 CA 可写死网址，但不覆盖新项目。</li></ul>');
       render();
       if ($('err')) { $('err').textContent = ''; $('err').classList.remove('show'); }
     } catch (e) {
@@ -1708,8 +1798,11 @@
 
   function enableSound() {
     soundOn = true;
-    beepFirst();
-    speak('提示音已开启');
+    syncSoundUi();
+    rumbleTone();
+    var lead = vibeOn ? 380 : 0;
+    setTimeout(function () { beepFirst(); }, lead);
+    setTimeout(function () { speak('提示音已开启'); }, lead + 550);
     render();
   }
 
@@ -1740,7 +1833,7 @@
 
   window.gaswatchLive = {
     checkAll: checkAll,
-    state: function () { return { live: live, samples: samples, trackers: trackers, errors: checkErrors, checks: checks, liveAlerts: liveAlerts, recentShelf: recentShelf, honeypotCache: honeypotCache, build: BUILD_ID, storageVer: STORAGE_VER }; },
+    state: function () { return { live: live, samples: samples, trackers: trackers, errors: checkErrors, checks: checks, liveAlerts: liveAlerts, recentShelf: recentShelf, honeypotCache: honeypotCache, build: BUILD_ID, storageVer: STORAGE_VER, soundVolume: soundVolume, vibeOn: vibeOn, lastRenderAfterAnnounceMs: lastRenderAfterAnnounceMs }; },
     // test helpers
     _test: {
       columnSort: function (alertT, watchT) {
@@ -1767,7 +1860,9 @@
       getRecentShelf: function () { return recentShelf; },
       getTrackers: function () { return trackers; },
       getLiveAlerts: function () { return liveAlerts; },
-      verifiedMintSite: verifiedMintSite
+      verifiedMintSite: verifiedMintSite,
+      pushAlert: pushAlert,
+      announce: announce
     },
     judge: judge,
     fetchTokenPriceUsd: fetchTokenPriceUsd,
@@ -1783,6 +1878,11 @@
     if (booted) return;
     booted = true;
     $('soundBtn').addEventListener('click', enableSound);
+    if ($('testSoundBtn')) $('testSoundBtn').addEventListener('click', testAnnounce);
+    if ($('volDown')) $('volDown').addEventListener('click', function () { bumpVolume(-0.1); });
+    if ($('volUp')) $('volUp').addEventListener('click', function () { bumpVolume(0.1); });
+    if ($('vibeBtn')) $('vibeBtn').addEventListener('click', toggleVibe);
+    syncSoundUi();
     $('cols').addEventListener('click', onCopyClick);
     if ($('historyList')) $('historyList').addEventListener('click', onCopyClick);
     if ('speechSynthesis' in window) speechSynthesis.getVoices();

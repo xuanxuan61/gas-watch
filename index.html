@@ -28,22 +28,26 @@
     .sub,.meta { color:var(--muted); margin:0 0 10px; }
     .meta a, .sub a { color:var(--accent); }
     .toolbar { display:flex; flex-wrap:wrap; align-items:center; gap:8px 12px; margin:0 0 14px; }
-    #soundBtn { padding:7px 14px; border-radius:999px; border:1.5px solid #d8d2c6; background:#fff; color:#222; font:inherit; cursor:pointer; }
+    #soundBtn, #testSoundBtn, #vibeBtn { padding:7px 14px; border-radius:999px; border:1.5px solid #d8d2c6; background:#fff; color:#222; font:inherit; cursor:pointer; }
     #soundBtn.on { border-color:var(--ok); color:var(--ok); }
-    .history { border:1px solid var(--line); background:rgba(255,255,255,.78); border-radius:14px; padding:12px 14px 14px; margin:0 0 16px; }
+    #vibeBtn.on { border-color:var(--ok); color:var(--ok); }
+    .volbtn { width:30px; height:30px; border-radius:50%; border:1.5px solid #d8d2c6; background:#fff; color:#222; font:inherit; font-weight:700; line-height:1; cursor:pointer; padding:0; display:inline-flex; align-items:center; justify-content:center; }
+    .volbtn:hover { border-color:var(--accent); color:var(--accent); }
+    #volLabel { font-variant-numeric:tabular-nums; color:var(--muted); font-size:12px; min-width:2.6em; }
+    .history { border:1.5px solid var(--danger); background:rgba(255,255,255,.78); border-radius:14px; padding:12px 14px 14px; margin:0 0 16px; }
     .history h2 { margin:0 0 4px; font-size:16px; }
-    .history-list { display:grid; grid-template-columns:repeat(3, minmax(0,1fr)); gap:10px; margin-top:8px; }
+    .history-list { display:grid; grid-template-columns:repeat(3, minmax(0,1fr)); gap:10px; margin-top:8px; max-height:22rem; overflow-y:auto; overflow-x:hidden; padding-right:4px; scrollbar-width:thin; }
     @media (max-width: 1000px) { .history-list { grid-template-columns:repeat(2, minmax(0,1fr)); } }
     @media (max-width: 700px) { .history-list { grid-template-columns:1fr; } }
     .cols { display:grid; grid-template-columns:repeat(6, minmax(0,1fr)); gap:12px; margin:0 0 22px; align-items:stretch; }
     @media (max-width: 1200px) { .cols { grid-template-columns:repeat(3, minmax(0,1fr)); } }
     @media (max-width: 700px) { .cols { grid-template-columns:repeat(1, minmax(0,1fr)); } }
-    .col { border:2px solid var(--c,#ccc); background:rgba(255,255,255,.72); border-radius:14px; padding:10px; min-height:940px; display:flex; flex-direction:column; gap:8px; }
+    .col { border:2px solid var(--c,#ccc); background:rgba(255,255,255,.72); border-radius:14px; padding:10px; min-height:420px; display:flex; flex-direction:column; gap:8px; }
     .col .colhead { display:flex; align-items:center; justify-content:space-between; gap:6px; padding:4px 6px 8px; border-bottom:1px dashed color-mix(in srgb, var(--c,#ccc) 50%, #fff); flex:0 0 auto; }
     .col .coltitle { font-weight:750; font-size:16px; display:flex; align-items:center; gap:6px; }
     .col .coltitle .dot { width:10px; height:10px; border-radius:50%; background:var(--c,#ccc); }
     .col .colsub { color:var(--muted); font-size:11px; padding:0 6px; flex:0 0 auto; }
-    .col-scroll { overflow-y:auto; overflow-x:hidden; max-height:50rem; display:flex; flex-direction:column; gap:10px; padding-right:4px; flex:1 1 auto; scrollbar-width:thin; }
+    .col-scroll { overflow-y:auto; overflow-x:hidden; max-height:22rem; display:flex; flex-direction:column; gap:10px; padding-right:4px; flex:1 1 auto; scrollbar-width:thin; }
     .col .empty { color:#b3ada2; font-size:12px; text-align:center; margin:auto 0; padding:20px 4px; }
     .pill { display:inline-block; padding:1px 8px; border-radius:999px; font-size:11px; border:1px solid #ddd6ca; background:#fff; color:var(--muted); }
     .pill.ok { color:var(--ok); border-color:#bfe3cd; background:#eef9f2; }
@@ -91,7 +95,12 @@
     <p class="sub">监测 BTC / ETH / BNB（BSC）/ OKB（X Layer）/ Base / Solana。gas 异动只启动跟踪。未达标的项目会显示，但不报警；达到分级条件才报警并播报。纯静态站点 + 浏览器公开接口，不消耗 AI token。</p>
     <div class="toolbar">
       <button id="soundBtn" type="button">开启提示音</button>
-      <span class="sub" style="margin:0">点一下后，只有真正达到分级报警条件才会响，并播报「BTC异动」「ETH异动」「BSC异动」「OKB异动」「Base异动」「Solana异动」。第 1 次较大声；第 2 次先警报声再语音，且更大声。同一项目同一档不会重复播。</span>
+      <button id="testSoundBtn" type="button">测试提示音</button>
+      <button id="volDown" class="volbtn" type="button" title="降低提示音量" aria-label="降低提示音量">−</button>
+      <span id="volLabel" aria-live="polite">100%</span>
+      <button id="volUp" class="volbtn" type="button" title="增加提示音量" aria-label="增加提示音量">+</button>
+      <button id="vibeBtn" type="button">震动音效：开</button>
+      <span class="sub" style="margin:0">点「开启提示音」后，只有真正达到分级报警条件才会响。完整提示音开头可有一段震动/嗡鸣音效，再播报「BTC异动」等。第 1 次较大声；第 2 次先警报声再语音，且更大声。同一项目同一档不会重复播。测试提示音不会写入列表。</span>
     </div>
     <div class="note" id="live">页面实时检测准备中…</div>
     <div class="gasrow" id="cards" aria-label="各链当前 gas"></div>
@@ -124,7 +133,7 @@
   // GitHub Pages CDN caches HTML/JS ~10 minutes; bust live.js on every load so sticky old scripts stop.
   (function () {
     var s = document.createElement('script');
-    s.src = './live.js?v=hp5-' + Date.now();
+    s.src = './live.js?v=hp8-' + Date.now();
     s.async = false;
     document.head.appendChild(s);
   })();
