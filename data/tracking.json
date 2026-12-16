@@ -1,1 +1,40 @@
-{}
+{
+  "ETH": {
+    "startedAt": 1797430979026,
+    "spikeReason": "相对中位数×2（基线 0.0621 → 当前 0.1539）；绝对抬升 ≥ 0.0500（基线 0.0621）；较上次跳涨（0.0837 → 0.1539）",
+    "projects": {
+      "0x907b128337d636f72dec8ecbfcc052d32f006da9": {
+        "key": "0x907b128337d636f72dec8ecbfcc052d32f006da9",
+        "events": [
+          {
+            "t": 1797430979026,
+            "addr": "0x3669091f48cb28b429dafde0cef578e6efb70130"
+          }
+        ],
+        "firstAlert": null,
+        "secondAlert": null,
+        "priceStart": null,
+        "priceNow": null,
+        "priceUnknown": true,
+        "address": "0x907b128337d636f72dec8ecbfcc052d32f006da9",
+        "kind": "NFT",
+        "name": "Editions（E）",
+        "mintSite": null,
+        "twitter": null,
+        "supply": "已铸造/当前供应 6",
+        "explorer": "https://etherscan.io/address/0x907b128337d636f72dec8ecbfcc052d32f006da9",
+        "priceToken": "0x907b128337d636f72dec8ecbfcc052d32f006da9",
+        "seenAddrs": {
+          "0x3669091f48cb28b429dafde0cef578e6efb70130": 1
+        },
+        "discovered": true,
+        "baselineAddrs": {
+          "0x3669091f48cb28b429dafde0cef578e6efb70130": 1
+        },
+        "checksAfterDiscover": 0
+      }
+    },
+    "lastAnomalyAt": 1797430979026,
+    "status": "监测中 · 项目 1（未达标不写入告警）"
+  }
+}
