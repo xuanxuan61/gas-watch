@@ -9,7 +9,7 @@
   var FIRST_ADDR_DELTA = 30;
   var SECOND_ADDR_DELTA = 100;
   var STORAGE_VER = 'v4-shelf-bust';
-  var BUILD_ID = 'hp10';
+  var BUILD_ID = 'hp11';
   var COL_MAX = 10;
   var CHAINS = {
     BTC: { label: 'Bitcoin 主网', voice: 'BTC异动', unit: 'sat/vB' },
@@ -819,6 +819,90 @@
   function pruneDropped(tr) {
     // 未达标的项目保留显示，但不报警。跟踪结束后项目迁入 recentShelf，避免整列突然清空。
   }
+
+  var ALCHEMY_NFT_HOST = { ETH: 'eth-mainnet', BASE: 'base-mainnet', BSC: 'bnb-mainnet' };
+  var metaLookupBusy = {};
+  var metaLookupDone = {};
+  function usableText(v) {
+    if (v == null) return null;
+    var t = String(v).trim();
+    if (!t || t === 'null' || t === 'undefined') return null;
+    return t;
+  }
+  function applyAlchemyMeta(target, meta) {
+    if (!target || !meta) return false;
+    var changed = false;
+    var name = usableText(meta.name) || usableText(meta.openSeaMetadata && meta.openSeaMetadata.collectionName);
+    if (name && !target.name) { target.name = name; changed = true; }
+    if (name && (!target.project || target.project === '未找到')) { target.project = name; changed = true; }
+    var os = meta.openSeaMetadata || {};
+    var ext = usableText(os.externalUrl);
+    if (ext && ext.indexOf('http') === 0 && !(target.mintSite && String(target.mintSite).indexOf('http') === 0)) {
+      target.mintSite = ext;
+      changed = true;
+    }
+    var tw = usableText(os.twitterUsername);
+    if (tw && !(target.twitter && String(target.twitter).indexOf('http') === 0)) {
+      target.twitter = tw.indexOf('http') === 0 ? tw : ('https://x.com/' + tw.replace(/^@/, ''));
+      changed = true;
+    }
+    var slug = usableText(os.collectionSlug);
+    if (slug && !(target.openSeaUrl && String(target.openSeaUrl).indexOf('http') === 0)) {
+      target.openSeaUrl = 'https://opensea.io/collection/' + encodeURIComponent(slug);
+      changed = true;
+    }
+    return changed;
+  }
+  function lookupContractMeta(chain, addr) {
+    var host = ALCHEMY_NFT_HOST[chain];
+    if (!host || !addr || !/^0x[0-9a-fA-F]{40}$/.test(addr)) return;
+    var key = chain + ':' + addr.toLowerCase();
+    if (metaLookupDone[key] || metaLookupBusy[key]) return;
+    metaLookupBusy[key] = 1;
+    fetch('https://' + host + '.g.alchemy.com/nft/v3/demo/getContractMetadata?contractAddress=' + addr, { cache: 'no-store' })
+      .then(function (r) { return r.ok ? r.json() : null; })
+      .then(function (meta) {
+        metaLookupDone[key] = 1;
+        if (!meta) return;
+        var changed = false;
+        var tr = trackers[chain];
+        if (tr && tr.projects) {
+          Object.keys(tr.projects).forEach(function (pk) {
+            var p = tr.projects[pk];
+            if (p && String(p.address || pk).toLowerCase() === addr.toLowerCase()) changed = applyAlchemyMeta(p, meta) || changed;
+          });
+        }
+        (recentShelf[chain] || []).forEach(function (p) {
+          if (p && String(p.address || p.key || '').toLowerCase() === addr.toLowerCase()) changed = applyAlchemyMeta(p, meta) || changed;
+        });
+        liveAlerts.forEach(function (a) {
+          if (a && a.chain === chain && String(a.contract || '').toLowerCase() === addr.toLowerCase()) changed = applyAlchemyMeta(a, meta) || changed;
+        });
+        alertHistory.forEach(function (a) {
+          if (a && a.chain === chain && String(a.contract || '').toLowerCase() === addr.toLowerCase()) changed = applyAlchemyMeta(a, meta) || changed;
+        });
+        if (changed) { saveState(); try { render(); } catch (e) {} }
+      })
+      .catch(function () {})
+      .then(function () { delete metaLookupBusy[key]; });
+  }
+  function lookupVisibleContracts() {
+    ORDER.forEach(function (k) {
+      if (!ALCHEMY_NFT_HOST[k]) return;
+      var tr = trackers[k];
+      if (tr && tr.projects) {
+        Object.keys(tr.projects).forEach(function (pk) {
+          var p = tr.projects[pk];
+          lookupContractMeta(k, p && (p.address || pk));
+        });
+      }
+      (recentShelf[k] || []).forEach(function (p) { lookupContractMeta(k, p && (p.address || p.key)); });
+    });
+    liveAlerts.concat(alertHistory).forEach(function (a) {
+      if (a && ALCHEMY_NFT_HOST[a.chain]) lookupContractMeta(a.chain, a.contract);
+    });
+  }
+
   function shelfKeyOf(p) {
     return String((p && (p.address || p.key)) || '').toLowerCase();
   }
@@ -828,9 +912,7 @@
     arr = arr.filter(function (p) {
       if (!p) return false;
       if (p.honeypot) return false;
-      // 用最近一次放上货架的时间，避免项目第一次被发现已经超过 20 分钟时，刚结束跟踪就被清掉，下一轮又重新出现。
-      var t = Math.max(p.seenAt || 0, p.shelfAt || 0);
-      return t >= cutoff;
+      return true;
     });
     arr.sort(function (a, b) { return (b.seenAt || b.shelfAt || 0) - (a.seenAt || a.shelfAt || 0); });
     recentShelf[k] = arr.slice(0, COL_MAX);
@@ -851,6 +933,7 @@
       standard: proj.standard || null,
       mintSite: proj.mintSite || null,
       twitter: proj.twitter || null,
+      openSeaUrl: proj.openSeaUrl || null,
       supply: proj.supply || null,
       explorer: proj.explorer || null,
       priceToken: proj.priceToken || proj.address,
@@ -1293,26 +1376,81 @@
       $('soundBtn').classList.toggle('on', soundOn);
     }
   }
-  // MintGo 热门提醒默认「软脉冲」：先一个短低音 135→78Hz，约 0.026 秒后叠一个上升高音 520→880Hz。不做页面晃动。
+  // MintGo「项目已开铸」默认「空间绽放」：噪声从 480Hz 扫到 1600Hz，叠一段 154→185Hz，后面几点高频亮音。
   function rumbleTone() {
     if (!vibeOn) return;
     try {
       var ctx = ensureAudio();
       var t0 = ctx.currentTime;
-      function tone(dt, dur, f0, f1, type, level) {
-        var o = ctx.createOscillator(), g = ctx.createGain();
-        var at = t0 + dt;
-        o.type = type;
-        o.frequency.setValueAtTime(f0, at);
-        o.frequency.exponentialRampToValueAtTime(f1, at + dur);
+      var boost = 1.65 * Math.pow(10, 0.15);
+      var master = ctx.createGain();
+      var peak = ctx.createBiquadFilter();
+      peak.type = 'peaking';
+      peak.frequency.value = 2400;
+      peak.Q.value = 0.8;
+      peak.gain.value = 4.5;
+      var comp = ctx.createDynamicsCompressor();
+      comp.threshold.value = -20;
+      comp.knee.value = 14;
+      comp.ratio.value = 4;
+      comp.attack.value = 0.003;
+      comp.release.value = 0.22;
+      master.gain.setValueAtTime(Math.min(1, soundVolume), t0);
+      master.connect(peak); peak.connect(comp); comp.connect(ctx.destination);
+
+      function env(g, at, attack, level, hold, release) {
+        g.gain.cancelScheduledValues(at);
         g.gain.setValueAtTime(0.0001, at);
-        g.gain.exponentialRampToValueAtTime(Math.max(0.0002, volPeak(level)), at + Math.min(0.012, dur * 0.24));
-        g.gain.exponentialRampToValueAtTime(0.0001, at + dur);
-        o.connect(g); g.connect(ctx.destination);
-        o.start(at); o.stop(at + dur + 0.01);
+        g.gain.linearRampToValueAtTime(Math.max(0.0002, level), at + Math.max(0.001, attack));
+        g.gain.exponentialRampToValueAtTime(0.0001, at + Math.max(0.001, attack) + Math.max(0.02, hold) + Math.max(0.02, release));
       }
-      tone(0, 0.11, 135, 78, 'sine', 0.55);
-      tone(0.026, 0.15, 520, 880, 'triangle', 0.32);
+      // filtered noise sweep
+      (function () {
+        var dur = 0.75;
+        var len = Math.max(1, Math.floor(ctx.sampleRate * (dur + 0.55)));
+        var buf = ctx.createBuffer(1, len, ctx.sampleRate);
+        var data = buf.getChannelData(0);
+        var f = 0;
+        for (var i = 0; i < len; i++) {
+          var w = Math.random() * 2 - 1;
+          f = 0.94 * f + 0.06 * w;
+          data[i] = 0.38 * w + 0.62 * f;
+        }
+        var src = ctx.createBufferSource();
+        src.buffer = buf;
+        var bp = ctx.createBiquadFilter();
+        bp.type = 'bandpass';
+        bp.frequency.setValueAtTime(480, t0);
+        bp.frequency.exponentialRampToValueAtTime(1600, t0 + dur);
+        bp.Q.value = 0.9;
+        var g = ctx.createGain();
+        env(g, t0, 0.11, 0.068 * boost, 0.2, 0.55);
+        src.connect(bp); bp.connect(g); g.connect(master);
+        src.start(t0); src.stop(t0 + dur + 0.55);
+      })();
+      // low bloom
+      (function () {
+        var at = t0 + 0.08;
+        var o = ctx.createOscillator();
+        var g = ctx.createGain();
+        o.type = 'sine';
+        o.frequency.setValueAtTime(154, at);
+        o.frequency.exponentialRampToValueAtTime(185, at + 0.62);
+        env(g, at, 0.08, 0.072 * boost, 0.12, 0.52);
+        o.connect(g); g.connect(master);
+        o.start(at); o.stop(at + 0.8);
+      })();
+      for (var n = 0; n < 5; n++) {
+        var at = t0 + 0.28 + Math.random() * 0.32;
+        var hz = 2600 + Math.random() * (6200 - 2600);
+        var o = ctx.createOscillator();
+        var g = ctx.createGain();
+        o.type = Math.random() > 0.45 ? 'sine' : 'triangle';
+        o.frequency.setValueAtTime(hz, at);
+        env(g, at, 0.002, 0.019 * boost * (0.65 + 0.8 * Math.random()), 0.04, 0.16);
+        o.connect(g); g.connect(master);
+        o.start(at); o.stop(at + 0.4);
+      }
     } catch (e) {}
   }
   function beepFirst() {
@@ -1362,7 +1500,7 @@
   function announce(k, alertN) {
     if (!soundOn) return;
     var n = alertN || 1;
-    var lead = vibeOn ? 220 : 0;
+    var lead = vibeOn ? 900 : 0;
     rumbleTone();
     if (n >= 2) {
       setTimeout(function () { alarmTone(); }, lead);
@@ -1378,7 +1516,7 @@
     soundOn = true;
     syncSoundUi();
     rumbleTone();
-    var lead = vibeOn ? 220 : 0;
+    var lead = vibeOn ? 900 : 0;
     setTimeout(function () { beepFirst(); }, lead);
     setTimeout(function () { speak('BTC异动'); }, lead + 550);
   }
@@ -1546,14 +1684,13 @@
     var cutoff = Date.now() - TRACK_GRACE_MS;
     var before = liveAlerts.length;
     // 解析不出时间的旧条目一律丢掉，避免电脑端刷新后仍置顶
+    // 不再按 20 分钟清掉列里的报警；每列仍最多保留 COL_MAX 条，避免缓存一直涨。
     liveAlerts = liveAlerts.filter(function (a) {
-      var t = alertTime(a);
-      return t && t >= cutoff;
+      return !!alertTime(a);
     });
     var beforeSrv = serverAlerts.length;
     serverAlerts = serverAlerts.filter(function (a) {
-      var t = alertTime(a);
-      return t && t >= cutoff;
+      return !!alertTime(a);
     });
     return liveAlerts.length !== before || serverAlerts.length !== beforeSrv;
   }
@@ -1646,6 +1783,7 @@
     var siteHtml = '';
     if (p.mintSite && String(p.mintSite).indexOf('http') === 0) siteHtml += '<span class="site">网站 <a href="' + esc(p.mintSite) + '" target="_blank" rel="noopener">' + esc(p.mintSite) + '</a></span>';
     else siteHtml += '<span class="site">网站 未找到</span>';
+    if (p.openSeaUrl && String(p.openSeaUrl).indexOf('http') === 0) siteHtml += ' · <span class="site">OpenSea <a href="' + esc(p.openSeaUrl) + '" target="_blank" rel="noopener">' + esc(p.openSeaUrl) + '</a></span>';
     if (p.twitter && String(p.twitter).indexOf('http') === 0) siteHtml += ' · <span class="site">推特 <a href="' + esc(p.twitter) + '" target="_blank" rel="noopener">' + esc(p.twitter) + '</a></span>';
     else if (p.kind === 'NFT' || p.kind === 'BTC' || p.kind === 'OTHER') siteHtml += ' · <span class="site">推特 未找到</span>';
     return '<article class="alert watch" data-key="' + esc(k + '|w|' + (p.address || p.key || name)) + '"><div class="head"><span class="title">监测中</span> <span class="pill">' + esc(kind) + '</span> <span class="pill warn">未达标 · 不报警</span></div>' +
@@ -1701,6 +1839,7 @@
     var siteHtml = '';
     if (a.mintSite && a.mintSite.indexOf('http') === 0) siteHtml += '<span class="site">网站 <a href="' + esc(a.mintSite) + '" target="_blank" rel="noopener">' + esc(a.mintSite) + '</a></span>';
     else siteHtml += '<span class="site">网站 未找到</span>';
+    if (a.openSeaUrl && String(a.openSeaUrl).indexOf('http') === 0) siteHtml += ' · <span class="site">OpenSea <a href="' + esc(a.openSeaUrl) + '" target="_blank" rel="noopener">' + esc(a.openSeaUrl) + '</a></span>';
     if (a.twitter && a.twitter.indexOf('http') === 0) siteHtml += ' · <span class="site">推特 <a href="' + esc(a.twitter) + '" target="_blank" rel="noopener">' + esc(a.twitter) + '</a></span>';
     else if (a.kind === 'NFT' || a.kind === 'BTC' || a.kind === 'OTHER') siteHtml += ' · <span class="site">推特 未找到</span>';
     var d = a.unit === 'gwei' ? 3 : 0;
@@ -1736,6 +1875,7 @@
     $('cards').innerHTML = DISPLAY.map(tag).join('');
     $('cols').innerHTML = DISPLAY.map(column).join('');
     renderAlertHistory();
+    try { lookupVisibleContracts(); } catch (e) {}
     document.querySelectorAll('.col').forEach(function (col) {
       var k = col.getAttribute('data-chain');
       var sc = col.querySelector('.col-scroll');
@@ -1800,7 +1940,7 @@
     soundOn = true;
     syncSoundUi();
     rumbleTone();
-    var lead = vibeOn ? 220 : 0;
+    var lead = vibeOn ? 900 : 0;
     setTimeout(function () { beepFirst(); }, lead);
     setTimeout(function () { speak('提示音已开启'); }, lead + 550);
     render();
