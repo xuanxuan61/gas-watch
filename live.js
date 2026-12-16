@@ -9,7 +9,7 @@
   var FIRST_ADDR_DELTA = 30;
   var SECOND_ADDR_DELTA = 100;
   var STORAGE_VER = 'v4-shelf-bust';
-  var BUILD_ID = 'hp13';
+  var BUILD_ID = 'hp14';
   var COL_MAX = 10;
   var CHAINS = {
     BTC: { label: 'Bitcoin 主网', voice: 'BTC异动', unit: 'sat/vB' },
@@ -387,7 +387,7 @@
   function judge(k, r, prev) {
     var gases = prev.map(function (x) { return x.gas; }).filter(function (x) { return x != null; });
     var utils = prev.map(function (x) { return x.util; }).filter(function (x) { return x != null; });
-    if (k === 'BTC') return detectSpike(r.gas, gases, { minAbs: 5, ratio: 2.5, absDelta: 8 });
+    if (k === 'BTC') return detectSpike(r.gas, gases, { minAbs: 3, ratio: 2.5, absDelta: 2 });
     if (k === 'ETH') {
       var s = detectSpike(r.gas, gases, { minAbs: 0.03, ratio: 2.0, absDelta: 0.05 });
       if (r.util >= 0.92 && utils.length >= 4 && r.util > median(utils) + 0.15) { s.anomaly = true; s.reason = (s.reason !== '未触发阈值' && s.reason.indexOf('样本不足') < 0 ? s.reason + '；' : '') + '区块利用率飙高'; }

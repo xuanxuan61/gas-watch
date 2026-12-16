@@ -612,7 +612,7 @@ async function main() {
 
   if (readings.BTC) {
     const hist = history.BTC.map((h) => h.gas);
-    const spike = detectSpike(readings.BTC.gas, hist, { minAbs: 5, ratio: 2.5, absDelta: 8, minSamples: 4 });
+    const spike = detectSpike(readings.BTC.gas, hist, { minAbs: 3, ratio: 2.5, absDelta: 2, minSamples: 4 });
     let attribution = null;
     if (spike.anomaly || forceAttr || tracking.BTC) {
       attribution = await attributeBtc(readings.BTC);
