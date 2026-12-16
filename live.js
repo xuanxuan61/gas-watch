@@ -9,7 +9,7 @@
   var FIRST_ADDR_DELTA = 20;
   var SECOND_ADDR_DELTA = 60;
   var STORAGE_VER = 'v4-shelf-bust';
-  var BUILD_ID = 'hp19';
+  var BUILD_ID = 'hp20';
   var COL_MAX = 10;
   var CHAINS = {
     BTC: { label: 'Bitcoin 主网', voice: 'BTC异动', unit: 'sat/vB' },
@@ -1272,6 +1272,30 @@
     } catch (e) { return null; }
   }
 
+
+  async function loadBtcBlockTxs(blockHash) {
+    var meta = await (await fetch('https://mempool.space/api/block/' + blockHash, { cache: 'no-store' })).json();
+    var count = Number(meta && meta.tx_count) || 0;
+    var starts = [];
+    for (var s = 0; s < count; s += 25) starts.push(s);
+    var pages = new Array(starts.length);
+    var idx = 0;
+    async function worker() {
+      while (idx < starts.length) {
+        var my = idx++;
+        try {
+          pages[my] = await (await fetch('https://mempool.space/api/block/' + blockHash + '/txs/' + starts[my], { cache: 'no-store' })).json();
+        } catch (e) { pages[my] = []; }
+      }
+    }
+    var workers = [];
+    for (var w = 0; w < 8; w++) workers.push(worker());
+    await Promise.all(workers);
+    var txs = [];
+    pages.forEach(function (arr) { if (arr && arr.length) txs = txs.concat(arr); });
+    return { txs: txs, prev: meta && meta.previousblockhash, count: count };
+  }
+
   async function updateBtcTracker() {
     var tr = trackers.BTC;
     if (!tr) return;
@@ -1280,13 +1304,16 @@
       var tip = await (await fetch('https://mempool.space/api/blocks/tip/height', { cache: 'no-store' })).json();
       var height = typeof tip === 'number' ? tip : Number(tip);
       var clusters = {};
-      var blockHash = await (await fetch('https://mempool.space/api/block-height/' + height, { cache: 'no-store' })).text();
-      for (var start = 0; start < 150; start += 25) {
-        var arr;
-        try { arr = await (await fetch('https://mempool.space/api/block/' + blockHash + '/txs/' + start, { cache: 'no-store' })).json(); }
-        catch (e) { break; }
-        if (!arr || !arr.length) break;
-        arr.forEach(function (tx) {
+      var blockHash = (await (await fetch('https://mempool.space/api/block-height/' + height, { cache: 'no-store' })).text()).trim();
+      var loaded = await loadBtcBlockTxs(blockHash);
+      var txs = loaded.txs;
+      if (loaded.prev) {
+        try {
+          var prevLoaded = await loadBtcBlockTxs(loaded.prev);
+          txs = txs.concat(prevLoaded.txs);
+        } catch (ePrev) {}
+      }
+      txs.forEach(function (tx) {
           var addrs = {};
           (tx.vin || []).forEach(function (vin) {
             var a = vin.prevout && vin.prevout.scriptpubkey_address;
@@ -1311,9 +1338,7 @@
           var st = clusters[key] || { key: key, label: label, kind: kind, n: 0, participants: {} };
           st.n++; Object.keys(addrs).forEach(function (a) { st.participants[a] = 1; });
           clusters[key] = st;
-        });
-        if (arr.length < 25) break;
-      }
+      });
       var seen = {};
       Object.keys(clusters).forEach(function (key) {
         var cl = clusters[key];
