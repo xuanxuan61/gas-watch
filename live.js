@@ -9,7 +9,7 @@
   var FIRST_ADDR_DELTA = 30;
   var SECOND_ADDR_DELTA = 100;
   var STORAGE_VER = 'v4-shelf-bust';
-  var BUILD_ID = 'hp15';
+  var BUILD_ID = 'hp16';
   var COL_MAX = 10;
   var CHAINS = {
     BTC: { label: 'Bitcoin 主网', voice: 'BTC异动', unit: 'sat/vB' },
@@ -1538,7 +1538,7 @@
         var src = ctx.createBufferSource();
         var g = ctx.createGain();
         src.buffer = audio;
-        g.gain.value = Math.max(0.1, Math.min(1, soundVolume));
+        g.gain.value = 0.5 * Math.max(0.1, Math.min(1, soundVolume));
         src.connect(g);
         g.connect(ctx.destination);
         src.start();
