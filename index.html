@@ -30,6 +30,11 @@
     .toolbar { display:flex; flex-wrap:wrap; align-items:center; gap:8px 12px; margin:0 0 14px; }
     #soundBtn { padding:7px 14px; border-radius:999px; border:1.5px solid #d8d2c6; background:#fff; color:#222; font:inherit; cursor:pointer; }
     #soundBtn.on { border-color:var(--ok); color:var(--ok); }
+    .history { border:1px solid var(--line); background:rgba(255,255,255,.78); border-radius:14px; padding:12px 14px 14px; margin:0 0 16px; }
+    .history h2 { margin:0 0 4px; font-size:16px; }
+    .history-list { display:grid; grid-template-columns:repeat(3, minmax(0,1fr)); gap:10px; margin-top:8px; }
+    @media (max-width: 1000px) { .history-list { grid-template-columns:repeat(2, minmax(0,1fr)); } }
+    @media (max-width: 700px) { .history-list { grid-template-columns:1fr; } }
     .cols { display:grid; grid-template-columns:repeat(6, minmax(0,1fr)); gap:12px; margin:0 0 22px; align-items:stretch; }
     @media (max-width: 1200px) { .cols { grid-template-columns:repeat(3, minmax(0,1fr)); } }
     @media (max-width: 700px) { .cols { grid-template-columns:repeat(1, minmax(0,1fr)); } }
@@ -92,6 +97,11 @@
     <div class="gasrow" id="cards" aria-label="各链当前 gas"></div>
     <div class="err" id="err"></div>
     <div class="cols" id="cols"></div>
+    <section class="history" id="historyBox" aria-label="历史警告">
+      <h2>历史警告</h2>
+      <p class="sub">全部链的报警合在一起，只放真正报过警的信息，最多 15 条。未达标、不报警的不放这里。</p>
+      <div class="history-list" id="historyList"><div class="empty">暂无历史警告</div></div>
+    </section>
     <p class="sub"><a href="./demo.html">查看演示页（演示，不是真实告警）</a></p>
     <details class="more">
       <summary>说明：OKB 主网选择、能力边界</summary>

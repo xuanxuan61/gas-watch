@@ -9,7 +9,7 @@
   var FIRST_ADDR_DELTA = 30;
   var SECOND_ADDR_DELTA = 100;
   var STORAGE_VER = 'v4-shelf-bust';
-  var BUILD_ID = 'hp6';
+  var BUILD_ID = 'hp7';
   var COL_MAX = 10;
   var CHAINS = {
     BTC: { label: 'Bitcoin 主网', voice: 'BTC异动', unit: 'sat/vB' },
@@ -54,6 +54,9 @@
   try { trackers = JSON.parse(localStorage.getItem('gaswatch.trackers') || '{}') || {}; } catch (e) { trackers = {}; }
   try { liveAlerts = JSON.parse(localStorage.getItem('gaswatch.liveAlerts') || '[]') || []; } catch (e) { liveAlerts = []; }
   try { recentShelf = JSON.parse(localStorage.getItem('gaswatch.recentShelf') || '{}') || {}; } catch (e) { recentShelf = {}; }
+  var alertHistory = [];
+  try { alertHistory = JSON.parse(localStorage.getItem('gaswatch.alertHistory') || '[]') || []; } catch (e) { alertHistory = []; }
+  if (!Array.isArray(alertHistory)) alertHistory = [];
   liveAlerts = (liveAlerts || []).filter(function (a) { return a && a.graded && a.alertN >= 1; });
   ORDER.forEach(function (k) { if (!Array.isArray(recentShelf[k])) recentShelf[k] = []; });
   ORDER.forEach(function (k) { if (!Array.isArray(samples[k])) samples[k] = []; });
@@ -71,6 +74,7 @@
     try { localStorage.setItem('gaswatch.liveAlerts', JSON.stringify(liveAlerts.slice(0, 40))); } catch (e) {}
     try { localStorage.setItem('gaswatch.recentShelf', JSON.stringify(recentShelf)); } catch (e) {}
     try { localStorage.setItem('gaswatch.honeypot', JSON.stringify(honeypotCache)); } catch (e) {}
+    try { localStorage.setItem('gaswatch.alertHistory', JSON.stringify(alertHistory.slice(0, 15))); } catch (e) {}
   }
   // 浏览器端拿不到通用 mint 站时，仅对已人工核实的 CA 做兜底；不能覆盖以后的新项目。
   var VERIFIED_MINT_SITES = {
@@ -213,6 +217,9 @@
   function dropHoneypotAlerts(chain, addr) {
     if (!addr) return;
     liveAlerts = liveAlerts.filter(function (a) {
+      return !(a && a.chain === chain && a.kind === 'TOKEN' && a.contract && String(a.contract).toLowerCase() === String(addr).toLowerCase());
+    });
+    alertHistory = alertHistory.filter(function (a) {
       return !(a && a.chain === chain && a.kind === 'TOKEN' && a.contract && String(a.contract).toLowerCase() === String(addr).toLowerCase());
     });
   }
@@ -869,6 +876,42 @@
     });
   }
 
+
+  var HISTORY_MAX = 15;
+  function historyKey(a) {
+    return String(a.chain || '') + '|' + String(a.contract || a.project || '').toLowerCase() + '|a' + String(a.alertN || '');
+  }
+  function isHistoryAlert(a) {
+    if (!a || !a.graded || !(a.alertN >= 1) || a.title === 'gas异常') return false;
+    if (a.kind === 'TOKEN' && a.contract && cachedHoneypot((CHAINS[a.chain] && CHAINS[a.chain].chainId), a.contract)) return false;
+    return true;
+  }
+  function rememberAlertHistory(a) {
+    if (!isHistoryAlert(a)) return;
+    var key = historyKey(a);
+    alertHistory = alertHistory.filter(function (x) { return historyKey(x) !== key; });
+    alertHistory.unshift(a);
+    alertHistory.sort(function (x, y) { return alertTime(y) - alertTime(x); });
+    alertHistory = alertHistory.slice(0, HISTORY_MAX);
+  }
+  function syncAlertHistory() {
+    liveAlerts.concat(serverAlerts).forEach(rememberAlertHistory);
+    alertHistory = alertHistory.filter(isHistoryAlert);
+    alertHistory.sort(function (x, y) { return alertTime(y) - alertTime(x); });
+    alertHistory = alertHistory.slice(0, HISTORY_MAX);
+  }
+  function renderAlertHistory() {
+    var box = $('historyList');
+    if (!box) return;
+    syncAlertHistory();
+    try { localStorage.setItem('gaswatch.alertHistory', JSON.stringify(alertHistory.slice(0, HISTORY_MAX))); } catch (e) {}
+    if (!alertHistory.length) {
+      box.innerHTML = '<div class="empty">暂无历史警告</div>';
+      return;
+    }
+    box.innerHTML = alertHistory.map(alertHtml).join('');
+  }
+
   function pushAlert(chain, proj, n, reason) {
     if (proj && proj.kind === 'TOKEN' && (proj.honeypot || cachedHoneypot((CHAINS[chain] && CHAINS[chain].chainId), proj.address))) {
       proj.honeypot = true;
@@ -902,6 +945,7 @@
     if (dup) return null;
     liveAlerts.unshift(alert);
     liveAlerts = liveAlerts.slice(0, 40);
+    rememberAlertHistory(alert);
     announce(chain, n);
     return alert;
   }
@@ -1587,6 +1631,7 @@
   }
 
   function render() {
+    syncAlertHistory();
     if (dropExpiredAlerts()) saveState();
     trimChainCache();
     recheckStoredTokenAlerts();
@@ -1599,6 +1644,7 @@
     });
     $('cards').innerHTML = DISPLAY.map(tag).join('');
     $('cols').innerHTML = DISPLAY.map(column).join('');
+    renderAlertHistory();
     document.querySelectorAll('.col').forEach(function (col) {
       var k = col.getAttribute('data-chain');
       var sc = col.querySelector('.col-scroll');
@@ -1738,6 +1784,7 @@
     booted = true;
     $('soundBtn').addEventListener('click', enableSound);
     $('cols').addEventListener('click', onCopyClick);
+    if ($('historyList')) $('historyList').addEventListener('click', onCopyClick);
     if ('speechSynthesis' in window) speechSynthesis.getVoices();
     await loadServer();
     await seedFromHistory();
