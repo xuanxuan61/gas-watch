@@ -9,7 +9,7 @@
   var FIRST_ADDR_DELTA = 20;
   var SECOND_ADDR_DELTA = 60;
   var STORAGE_VER = 'v4-shelf-bust';
-  var BUILD_ID = 'hp22';
+  var BUILD_ID = 'hp23';
   var COL_MAX = 10;
   var CHAINS = {
     BTC: { label: 'Bitcoin 主网', voice: 'BTC异动', unit: 'sat/vB' },
