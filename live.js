@@ -9,7 +9,7 @@
   var FIRST_ADDR_DELTA = 30;
   var SECOND_ADDR_DELTA = 100;
   var STORAGE_VER = 'v4-shelf-bust';
-  var BUILD_ID = 'hp17';
+  var BUILD_ID = 'hp18';
   var COL_MAX = 10;
   var CHAINS = {
     BTC: { label: 'Bitcoin 主网', voice: 'BTC异动', unit: 'sat/vB' },
@@ -389,36 +389,36 @@
     var utils = prev.map(function (x) { return x.util; }).filter(function (x) { return x != null; });
     if (k === 'BTC') return detectSpike(r.gas, gases, { minAbs: 3, ratio: 2.5, absDelta: 2 });
     if (k === 'ETH') {
-      var s = detectSpike(r.gas, gases, { minAbs: 0.03, ratio: 2.0, absDelta: 0.05 });
-      if (r.util >= 0.92 && utils.length >= 4 && r.util > median(utils) + 0.15) { s.anomaly = true; s.reason = (s.reason !== '未触发阈值' && s.reason.indexOf('样本不足') < 0 ? s.reason + '；' : '') + '区块利用率飙高'; }
+      var s = detectSpike(r.gas, gases, { minAbs: 0.02, ratio: 1.6, absDelta: 0.02 });
+      if (r.util >= 0.85 && utils.length >= 4 && r.util > median(utils) + 0.10) { s.anomaly = true; s.reason = (s.reason !== '未触发阈值' && s.reason.indexOf('样本不足') < 0 ? s.reason + '；' : '') + '区块利用率飙高'; }
       return s;
     }
     if (k === 'BASE') {
-      var s2 = detectSpike(r.gas, gases, { minAbs: 0.01, ratio: 2.5, absDelta: 0.02 });
-      if (r.util >= 0.8 && utils.length >= 4 && r.util > median(utils) + 0.25) { s2.anomaly = true; s2.reason = (s2.reason !== '未触发阈值' && s2.reason.indexOf('样本不足') < 0 ? s2.reason + '；' : '') + '区块利用率飙高'; }
+      var s2 = detectSpike(r.gas, gases, { minAbs: 0.008, ratio: 1.8, absDelta: 0.008 });
+      if (r.util >= 0.65 && utils.length >= 4 && r.util > median(utils) + 0.15) { s2.anomaly = true; s2.reason = (s2.reason !== '未触发阈值' && s2.reason.indexOf('样本不足') < 0 ? s2.reason + '；' : '') + '区块利用率飙高'; }
       return s2;
     }
     if (k === 'XLAYER') {
-      var g = detectSpike(r.gas, gases, { minAbs: 0.05, ratio: 3, absDelta: 0.05 });
+      var g = detectSpike(r.gas, gases, { minAbs: 0.025, ratio: 2.0, absDelta: 0.012 });
       var ua = false, ur = '';
       if (utils.length >= 4) {
         var mu = median(utils);
-        if (r.util >= 0.35 && r.util >= mu * 2.5) { ua = true; ur = '区块利用率异动（基线 ' + fmtNum(mu) + ' → 当前 ' + fmtNum(r.util) + '）'; }
-        else if (r.util >= 0.6) { ua = true; ur = '区块利用率偏高 ' + fmtNum(r.util); }
+        if (r.util >= 0.20 && r.util >= mu * 1.8) { ua = true; ur = '区块利用率异动（基线 ' + fmtNum(mu) + ' → 当前 ' + fmtNum(r.util) + '）'; }
+        else if (r.util >= 0.40) { ua = true; ur = '区块利用率偏高 ' + fmtNum(r.util); }
       }
       return { anomaly: g.anomaly || ua, reason: [g.anomaly ? g.reason : null, ua ? ur : null].filter(Boolean).join('；') || g.reason, baseline: g.baseline };
     }
     if (k === 'BSC') {
-      var gb = detectSpike(r.gas, gases, { minAbs: 0.2, ratio: 3, absDelta: 0.15 });
+      var gb = detectSpike(r.gas, gases, { minAbs: 0.07, ratio: 1.5, absDelta: 0.02 });
       var ub = false, urb = '';
       if (utils.length >= 4) {
         var mub = median(utils);
-        if (r.util >= 0.6 && r.util >= mub * 2.5) { ub = true; urb = '区块利用率异动（基线 ' + fmtNum(mub) + ' → 当前 ' + fmtNum(r.util) + '）'; }
-        else if (r.util >= 0.85) { ub = true; urb = '区块利用率偏高 ' + fmtNum(r.util); }
+        if (r.util >= 0.45 && r.util >= mub * 1.8) { ub = true; urb = '区块利用率异动（基线 ' + fmtNum(mub) + ' → 当前 ' + fmtNum(r.util) + '）'; }
+        else if (r.util >= 0.65) { ub = true; urb = '区块利用率偏高 ' + fmtNum(r.util); }
       }
       return { anomaly: gb.anomaly || ub, reason: [gb.anomaly ? gb.reason : null, ub ? urb : null].filter(Boolean).join('；') || gb.reason, baseline: gb.baseline };
     }
-    if (k === 'SOL') return detectSpike(r.gas || 0, gases, { minAbs: 20000, ratio: 3, absDelta: 50000 });
+    if (k === 'SOL') return detectSpike(r.gas || 0, gases, { minAbs: 8000, ratio: 2.0, absDelta: 8000 });
   }
 
   var TRANSFER = '0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef';

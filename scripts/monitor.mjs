@@ -626,10 +626,10 @@ async function main() {
 
   if (readings.ETH) {
     const hist = history.ETH.map((h) => h.gas);
-    const spike = detectSpike(readings.ETH.gas, hist, { minAbs: 0.03, ratio: 2.0, absDelta: 0.05, minSamples: 4 });
-    if (readings.ETH.metrics.utilization != null && readings.ETH.metrics.utilization >= 0.92) {
+    const spike = detectSpike(readings.ETH.gas, hist, { minAbs: 0.02, ratio: 1.6, absDelta: 0.02, minSamples: 4 });
+    if (readings.ETH.metrics.utilization != null && readings.ETH.metrics.utilization >= 0.85) {
       const utilHist = history.ETH.map((h) => h.metrics?.utilization).filter((x) => x != null);
-      if (utilHist.length >= 4 && readings.ETH.metrics.utilization > median(utilHist) + 0.15) {
+      if (utilHist.length >= 4 && readings.ETH.metrics.utilization > median(utilHist) + 0.10) {
         spike.anomaly = true;
         spike.reason = (spike.reason && spike.reason !== "未触发阈值" ? spike.reason + "；" : "") + "区块利用率飙高";
       }
@@ -649,15 +649,15 @@ async function main() {
     const util = readings.XLAYER.metrics.utilization ?? 0;
     const histUtil = history.XLAYER.map((h) => h.metrics?.utilization).filter((x) => x != null);
     const histGas = history.XLAYER.map((h) => h.gas);
-    const gasSpike = detectSpike(readings.XLAYER.gas, histGas, { minAbs: 0.05, ratio: 3, absDelta: 0.05, minSamples: 4 });
+    const gasSpike = detectSpike(readings.XLAYER.gas, histGas, { minAbs: 0.025, ratio: 2.0, absDelta: 0.012, minSamples: 4 });
     let utilAnomaly = false;
     let utilReason = "";
     if (histUtil.length >= 4) {
       const medU = median(histUtil);
-      if (util >= 0.35 && util >= medU * 2.5) {
+      if (util >= 0.20 && util >= medU * 1.8) {
         utilAnomaly = true;
         utilReason = "区块利用率异动（基线 " + fmtNum(medU) + " → 当前 " + fmtNum(util) + "）";
-      } else if (util >= 0.6) {
+      } else if (util >= 0.4) {
         utilAnomaly = true;
         utilReason = "区块利用率偏高 " + fmtNum(util) + "（X Layer 平时通常很低）";
       }
@@ -682,10 +682,10 @@ async function main() {
 
   if (readings.BASE) {
     const hist = history.BASE.map((h) => h.gas);
-    const spike = detectSpike(readings.BASE.gas, hist, { minAbs: 0.01, ratio: 2.5, absDelta: 0.02, minSamples: 4 });
-    if (readings.BASE.metrics.utilization != null && readings.BASE.metrics.utilization >= 0.8) {
+    const spike = detectSpike(readings.BASE.gas, hist, { minAbs: 0.008, ratio: 1.8, absDelta: 0.008, minSamples: 4 });
+    if (readings.BASE.metrics.utilization != null && readings.BASE.metrics.utilization >= 0.65) {
       const utilHist = history.BASE.map((h) => h.metrics?.utilization).filter((x) => x != null);
-      if (utilHist.length >= 4 && readings.BASE.metrics.utilization > median(utilHist) + 0.25) {
+      if (utilHist.length >= 4 && readings.BASE.metrics.utilization > median(utilHist) + 0.15) {
         spike.anomaly = true;
         spike.reason = (spike.reason && spike.reason !== "未触发阈值" ? spike.reason + "；" : "") + "区块利用率飙高";
       }
@@ -704,13 +704,13 @@ async function main() {
   if (readings.BSC) {
     // BSC baseFee is 0 and gasPrice usually sits near 0.05 gwei; utilization is the main congestion signal.
     const hist = history.BSC.map((h) => h.gas);
-    const spike = detectSpike(readings.BSC.gas, hist, { minAbs: 0.2, ratio: 3, absDelta: 0.15, minSamples: 4 });
+    const spike = detectSpike(readings.BSC.gas, hist, { minAbs: 0.07, ratio: 1.5, absDelta: 0.02, minSamples: 4 });
     const util = readings.BSC.metrics.utilization;
     if (util != null) {
       const utilHist = history.BSC.map((h) => h.metrics?.utilization).filter((x) => x != null);
       let ur = null;
-      if (utilHist.length >= 4 && util >= 0.6 && util >= median(utilHist) * 2.5) ur = "区块利用率异动（基线 " + median(utilHist).toFixed(3) + " → 当前 " + util.toFixed(3) + "）";
-      else if (util >= 0.85) ur = "区块利用率偏高 " + util.toFixed(3);
+      if (utilHist.length >= 4 && util >= 0.45 && util >= median(utilHist) * 1.8) ur = "区块利用率异动（基线 " + median(utilHist).toFixed(3) + " → 当前 " + util.toFixed(3) + "）";
+      else if (util >= 0.65) ur = "区块利用率偏高 " + util.toFixed(3);
       if (ur) {
         spike.anomaly = true;
         spike.reason = (spike.reason && spike.reason !== "未触发阈值" && !spike.reason.includes("样本不足") ? spike.reason + "；" : "") + ur;
@@ -729,7 +729,7 @@ async function main() {
 
   if (readings.SOL) {
     const hist = history.SOL.map((h) => h.gas).filter((x) => x != null);
-    const spike = detectSpike(readings.SOL.gas ?? 0, hist, { minAbs: 20000, ratio: 3, absDelta: 50000, minSamples: 4 });
+    const spike = detectSpike(readings.SOL.gas ?? 0, hist, { minAbs: 8000, ratio: 2.0, absDelta: 8000, minSamples: 4 });
     let attribution = null;
     if (spike.anomaly || forceAttr || tracking.SOL) {
       attribution = SOL.attributeSolana(readings.SOL);
