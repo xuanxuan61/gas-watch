@@ -53,6 +53,8 @@
   var identifyCache = {};
   var honeypotCache = {};
   try { honeypotCache = JSON.parse(localStorage.getItem('gaswatch.honeypot') || '{}') || {}; } catch (e) { honeypotCache = {}; }
+  var unrenounceCache = {};
+  try { unrenounceCache = JSON.parse(localStorage.getItem('gaswatch.unrenounced') || '{}') || {}; } catch (e) { unrenounceCache = {}; }
 
 
   try {
@@ -87,6 +89,7 @@
     try { localStorage.setItem('gaswatch.liveAlerts', JSON.stringify(liveAlerts.slice(0, 40))); } catch (e) {}
     try { localStorage.setItem('gaswatch.recentShelf', JSON.stringify(recentShelf)); } catch (e) {}
     try { localStorage.setItem('gaswatch.honeypot', JSON.stringify(honeypotCache)); } catch (e) {}
+    try { localStorage.setItem('gaswatch.unrenounced', JSON.stringify(unrenounceCache)); } catch (e) {}
     try { localStorage.setItem('gaswatch.alertHistory', JSON.stringify(alertHistory.slice(0, 15))); } catch (e) {}
   }
   // 浏览器端拿不到通用 mint 站时，仅对已人工核实的 CA 做兜底；不能覆盖以后的新项目。
@@ -119,7 +122,9 @@
   function cachedHoneypot(chainId, addr) {
     if (!chainId || !addr) return false;
     var c = honeypotCache[hpKey(chainId, addr)];
-    return !!(c && c.honeypot);
+    if (c && c.honeypot) return true;
+    var u = unrenounceCache[hpKey(chainId, addr)];
+    return !!(u && u.unrenounced);
   }
   function rememberHoneypot(chainId, addr, honeypot, source, ttlMs) {
     if (!chainId || !addr) return;
@@ -130,6 +135,7 @@
       ttlMs: ttlMs == null ? (6 * 3600 * 1000) : ttlMs
     };
     try { localStorage.setItem('gaswatch.honeypot', JSON.stringify(honeypotCache)); } catch (e) {}
+    try { localStorage.setItem('gaswatch.unrenounced', JSON.stringify(unrenounceCache)); } catch (e) {}
   }
   function honeypotCacheFresh(entry) {
     if (!entry) return false;
@@ -227,7 +233,136 @@
     rememberHoneypot(chainId, addr, honeypot, source, honeypot ? (30 * 24 * 3600 * 1000) : (6 * 3600 * 1000));
     return honeypot;
   }
+  function cachedUnrenounced(chainId, addr) {
+    if (!addr) return false;
+    var c = unrenounceCache[hpKey(chainId, addr)];
+    return !!(c && c.unrenounced);
+  }
+  function rememberUnrenounced(chainId, addr, unrenounced, source, ttlMs) {
+    unrenounceCache[hpKey(chainId, addr)] = {
+      unrenounced: !!unrenounced,
+      source: source || null,
+      expiresAt: Date.now() + (ttlMs || 0)
+    };
+    try { localStorage.setItem('gaswatch.unrenounced', JSON.stringify(unrenounceCache)); } catch (e) {}
+  }
+  function unrenounceCacheFresh(entry) {
+    if (!entry) return false;
+    if (entry.unrenounced) return true;
+    return Date.now() < (entry.expiresAt || 0);
+  }
+  function isZeroOwner(a) {
+    if (!a) return true;
+    var s = String(a).toLowerCase();
+    return s === '0x0000000000000000000000000000000000000000' || /^0x0+$/.test(s);
+  }
+  function taxPctNum(v) {
+    if (v == null || v === '') return null;
+    var n = Number(v);
+    return Number.isFinite(n) ? n : null;
+  }
+  async function isHighTaxToken(chainId, addr) {
+    if (!addr || !/^0x[a-fA-F0-9]{40}$/.test(addr)) return false;
+    if (!(chainId === 1 || chainId === 56 || chainId === 8453)) return false;
+    try {
+      var ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
+      var timer = ctrl ? setTimeout(function () { try { ctrl.abort(); } catch (e) {} }, 4500) : null;
+      var r = await fetch('https://api.gopluslabs.io/api/v1/token_security/' + chainId + '?contract_addresses=' + addr.toLowerCase(), ctrl ? { signal: ctrl.signal } : undefined);
+      if (timer) clearTimeout(timer);
+      if (!r || !r.ok) return false;
+      var j = await r.json();
+      if (!j || Number(j.code) !== 1) return false;
+      var info = (j.result && (j.result[addr.toLowerCase()] || j.result[addr])) || null;
+      if (!info && j.result) {
+        var vals = Object.keys(j.result);
+        if (vals.length === 1) info = j.result[vals[0]];
+      }
+      if (!info) return false;
+      var buy = taxPctNum(info.buy_tax);
+      var sell = taxPctNum(info.sell_tax);
+      if (buy != null && buy > 1.6) return true;
+      if (sell != null && sell > 1.6) return true;
+      return false;
+    } catch (e) { return false; }
+  }
+  async function isUnrenouncedToken(chainId, addr, rpcs) {
+    if (!addr || !/^0x[a-fA-F0-9]{40}$/.test(addr)) return false;
+    if (!(chainId === 1 || chainId === 56 || chainId === 8453 || chainId === 196)) return false;
+    var key = hpKey(chainId, addr);
+    var cached = unrenounceCache[key];
+    if (unrenounceCacheFresh(cached)) return !!cached.unrenounced;
+    var list = (rpcs && rpcs.length) ? rpcs : [];
+    if (!list.length) {
+      try {
+        var ck = Object.keys(CHAINS || {});
+        for (var ci = 0; ci < ck.length; ci++) {
+          var cc = CHAINS[ck[ci]];
+          if (cc && cc.chainId === chainId && cc.rpcs) { list = cc.rpcs; break; }
+        }
+      } catch (e) {}
+    }
+    var chainKind = 'unknown';
+    var chainOwner = null;
+    for (var i = 0; i < list.length; i++) {
+      try {
+        var raw = await call([list[i]], addr, '0x8da5cb5b');
+        if (raw == null || raw === '0x') { chainKind = 'empty'; break; }
+        if (typeof raw === 'string' && raw.length >= 66) {
+          chainOwner = ('0x' + raw.slice(-40)).toLowerCase();
+          chainKind = isZeroOwner(chainOwner) ? 'zero' : 'owner';
+          break;
+        }
+      } catch (e) {}
+    }
+    if (chainKind === 'owner') {
+      rememberUnrenounced(chainId, addr, true, 'owner():' + chainOwner, 30 * 24 * 3600 * 1000);
+      return true;
+    }
+    if (chainKind === 'zero') {
+      rememberUnrenounced(chainId, addr, false, 'owner():zero', 6 * 3600 * 1000);
+      return false;
+    }
+    if (chainId === 1 || chainId === 56 || chainId === 8453) {
+      try {
+        var ctrl2 = typeof AbortController !== 'undefined' ? new AbortController() : null;
+        var timer2 = ctrl2 ? setTimeout(function () { try { ctrl2.abort(); } catch (e) {} }, 4500) : null;
+        var r2 = await fetch('https://api.gopluslabs.io/api/v1/token_security/' + chainId + '?contract_addresses=' + addr.toLowerCase(), ctrl2 ? { signal: ctrl2.signal } : undefined);
+        if (timer2) clearTimeout(timer2);
+        if (r2 && r2.ok) {
+          var j2 = await r2.json();
+          if (j2 && Number(j2.code) === 1) {
+            var info2 = (j2.result && (j2.result[addr.toLowerCase()] || j2.result[addr])) || null;
+            if (!info2 && j2.result) {
+              var vals2 = Object.keys(j2.result);
+              if (vals2.length === 1) info2 = j2.result[vals2[0]];
+            }
+            if (info2 && Object.prototype.hasOwnProperty.call(info2, 'owner_address')) {
+              var owner = String(info2.owner_address || '').toLowerCase();
+              if (!isZeroOwner(owner)) {
+                rememberUnrenounced(chainId, addr, true, 'goplus:' + owner, 30 * 24 * 3600 * 1000);
+                return true;
+              }
+              rememberUnrenounced(chainId, addr, false, 'goplus:zero', 6 * 3600 * 1000);
+              return false;
+            }
+          }
+        }
+      } catch (e) {}
+    }
+    rememberUnrenounced(chainId, addr, false, 'unknown', 5 * 60 * 1000);
+    return false;
+  }
+  async function isBlockedToken(chainId, addr, rpcs) {
+    if (await isHoneypotToken(chainId, addr)) return { blocked: true, reason: 'honeypot' };
+    if (await isUnrenouncedToken(chainId, addr, rpcs)) return { blocked: true, reason: 'unrenounced' };
+    if (await isHighTaxToken(chainId, addr)) return { blocked: true, reason: 'high_tax' };
+    return { blocked: false, reason: null };
+  }
+  function cachedBlocked(chainId, addr) {
+    return cachedHoneypot(chainId, addr) || cachedUnrenounced(chainId, addr);
+  }
   function dropHoneypotAlerts(chain, addr) {
+
     if (!addr) return;
     liveAlerts = liveAlerts.filter(function (a) {
       return !(a && a.chain === chain && a.kind === 'TOKEN' && a.contract && String(a.contract).toLowerCase() === String(addr).toLowerCase());
@@ -1198,27 +1333,31 @@
       mergeSeen(proj, cand.participants);
       if (kind === 'TOKEN') {
         pricedThisRound[cand.address] = 1;
-        if (cachedHoneypot(c.chainId, proj.address)) {
+        if (cachedBlocked(c.chainId, proj.address)) {
           proj.honeypot = true;
+          if (cachedUnrenounced(c.chainId, proj.address)) proj.unrenounced = true;
           dropHoneypotAlerts(k, proj.address);
         } else {
           var price = await fetchTokenPriceUsd(c.chainId, proj.priceToken);
           var tokenHits = evalTokenAlerts(proj, price);
           if (tokenHits.length) {
-            // 即将报警时必须先确认不是貔貅
-            var hp = await isHoneypotToken(c.chainId, proj.address);
-            if (hp) {
+            // 即将报警时必须先确认不是貔貅 / 未弃权 / 高税
+            var blk = await isBlockedToken(c.chainId, proj.address, c.rpcs);
+            if (blk.blocked) {
               proj.honeypot = true;
+              if (blk.reason === 'unrenounced') proj.unrenounced = true;
               dropHoneypotAlerts(k, proj.address);
             } else {
               proj.honeypot = false;
+              proj.unrenounced = false;
               for (var ti = 0; ti < tokenHits.length; ti++) pushAlert(k, proj, tokenHits[ti].n, tokenHits[ti].reason);
             }
-          } else if (!honeypotCacheFresh(honeypotCache[hpKey(c.chainId, proj.address)])) {
-            // 未达标展示：后台确认，确认是貔貅后再隐藏
-            isHoneypotToken(c.chainId, proj.address).then(function (hp2) {
-              if (!hp2) return;
+          } else {
+            // 未达标展示：后台确认貔貅/未弃权/高税后再隐藏
+            isBlockedToken(c.chainId, proj.address, c.rpcs).then(function (blk2) {
+              if (!blk2.blocked) return;
               proj.honeypot = true;
+              if (blk2.reason === 'unrenounced') proj.unrenounced = true;
               dropHoneypotAlerts(k, proj.address);
               saveState();
               try { render(); } catch (e) {}
@@ -1246,20 +1385,23 @@
       if (!tp0 || tp0.dropped || tp0.kind !== 'TOKEN' || tp0.honeypot) continue;
       var taddr = String(tp0.address || trackedTokKeys[tk]).toLowerCase();
       if (pricedThisRound[taddr] || pricedThisRound[tp0.address] || pricedThisRound[trackedTokKeys[tk]]) continue;
-      if (cachedHoneypot(c.chainId, tp0.address || taddr)) {
+      if (cachedBlocked(c.chainId, tp0.address || taddr)) {
         tp0.honeypot = true;
+        if (cachedUnrenounced(c.chainId, tp0.address || taddr)) tp0.unrenounced = true;
         dropHoneypotAlerts(k, tp0.address || taddr);
         continue;
       }
       var price2 = await fetchTokenPriceUsd(c.chainId, tp0.priceToken || tp0.address || taddr);
       var tokenHits2 = evalTokenAlerts(tp0, price2);
       if (tokenHits2.length) {
-        var hp3 = await isHoneypotToken(c.chainId, tp0.address || taddr);
-        if (hp3) {
+        var blk3 = await isBlockedToken(c.chainId, tp0.address || taddr, c.rpcs);
+        if (blk3.blocked) {
           tp0.honeypot = true;
+          if (blk3.reason === 'unrenounced') tp0.unrenounced = true;
           dropHoneypotAlerts(k, tp0.address || taddr);
         } else {
           tp0.honeypot = false;
+          tp0.unrenounced = false;
           for (var ti2 = 0; ti2 < tokenHits2.length; ti2++) pushAlert(k, tp0, tokenHits2[ti2].n, tokenHits2[ti2].reason);
         }
       }
@@ -1278,9 +1420,10 @@
         pending.push(tp);
       });
       pending.slice(0, 2).forEach(function (tp) {
-        isHoneypotToken(c.chainId, tp.address).then(function (hp) {
-          if (!hp) return;
+        isBlockedToken(c.chainId, tp.address, c.rpcs).then(function (blk) {
+          if (!blk.blocked) return;
           tp.honeypot = true;
+          if (blk.reason === 'unrenounced') tp.unrenounced = true;
           dropHoneypotAlerts(k, tp.address);
           saveState();
           try { render(); } catch (e) {}
