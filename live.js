@@ -280,8 +280,9 @@
       if (!info) return false;
       var buy = taxPctNum(info.buy_tax);
       var sell = taxPctNum(info.sell_tax);
-      if (buy != null && buy > 1.6) return true;
-      if (sell != null && sell > 1.6) return true;
+      // GoPlus buy_tax/sell_tax are ratios 0-1 (1 = 100%). Block only when > 1.6%, i.e. raw > 0.016.
+      if (buy != null && buy > 0.016) return true;
+      if (sell != null && sell > 0.016) return true;
       return false;
     } catch (e) { return false; }
   }
@@ -2192,7 +2193,7 @@
       '<div class="body"><strong>' + esc(name) + '</strong>' + (function(){ var sp = nftDisplaySupply(p.kind, k, p.address, p.supply); return sp ? ' · ' + esc(sp) : ''; })() + '</div>' +
       caHtml +
       '<div class="body">' + siteHtml + '</div>' +
-      '<div class="foot"><span>' + esc(c.label) + '</span>' + (p.explorer ? ' · <a href="' + esc(p.explorer) + '" target="_blank" rel="noopener">浏览器</a>' : '') + '</div>' + timeBadge(p.seenAt || (trackers[k] && trackers[k].startedAt)) + '</article>';
+      '<div class="foot"><span><strong>' + esc(c.label) + '</strong></span>' + (p.explorer ? ' · <a href="' + esc(p.explorer) + '" target="_blank" rel="noopener">浏览器</a>' : '') + '</div>' + timeBadge(p.seenAt || (trackers[k] && trackers[k].startedAt)) + '</article>';
   }
 
   function column(k) {
@@ -2258,7 +2259,7 @@
       '<div class="body"><strong>' + esc(a.project || '') + '</strong>' + (function(){ var sp = nftDisplaySupply(a.kind, a.chain, a.contract, a.supply); return sp ? ' · ' + esc(sp) : ''; })() + '</div>' +
       caHtml +
       '<div class="body">' + siteHtml + '</div>' +
-      '<div class="foot"><span>' + esc(a.chainLabel) + '</span><span>' + fmt(a.gas, d) + ' ' + esc(a.unit) + '</span><span>' + esc(a.timeShanghai) + ' Asia/Shanghai</span>' + (a.spikeReason ? '<span>gas：' + esc(a.spikeReason) + '</span>' : '') + (a.explorer ? ' · <a href="' + esc(a.explorer) + '" target="_blank" rel="noopener">浏览器</a>' : '') + '</div>' + timeBadge(a.t || a.timeShanghai) + '</article>';
+      '<div class="foot"><span><strong>' + esc(a.chainLabel) + '</strong></span><span>' + fmt(a.gas, d) + ' ' + esc(a.unit) + '</span><span>' + esc(a.timeShanghai) + ' Asia/Shanghai</span>' + (a.spikeReason ? '<span>gas：' + esc(a.spikeReason) + '</span>' : '') + (a.explorer ? ' · <a href="' + esc(a.explorer) + '" target="_blank" rel="noopener">浏览器</a>' : '') + '</div>' + timeBadge(a.t || a.timeShanghai) + '</article>';
   }
 
   function render() {
