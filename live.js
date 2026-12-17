@@ -1150,6 +1150,30 @@
       seen[candidates[i].address] = 1;
       top.push(candidates[i]);
     }
+    // Also track top 4 ERC-20 tokens by Transfer count from the full token list
+    // (not only gas-top), matching server monitor.mjs. Duplicates skipped.
+    {
+      var byCount = [];
+      Object.keys(scan.tokenParts).forEach(function (a) {
+        if (infra[a]) return;
+        var st = scan.tokenParts[a];
+        if (!st || st.n < 3) return;
+        byCount.push({ address: a, gas: st.gas, n: st.n, hintKind: 'TOKEN', participants: st.participants, byTransferCount: true });
+      });
+      byCount.sort(function (a, b) { return b.n - a.n || b.gas - a.gas; });
+      var addedCount = 0;
+      var seenCount = {};
+      for (var ci = 0; ci < byCount.length && addedCount < 4; ci++) {
+        var tc = byCount[ci];
+        if (seenCount[tc.address]) continue;
+        seenCount[tc.address] = 1;
+        addedCount++;
+        if (seen[tc.address]) continue;
+        seen[tc.address] = 1;
+        top.push(tc);
+      }
+    }
+    var pricedThisRound = {};
     for (var j = 0; j < top.length; j++) {
       var cand = top[j];
       var id = await identify(c.rpcs, cand.address);
@@ -1173,6 +1197,7 @@
       });
       mergeSeen(proj, cand.participants);
       if (kind === 'TOKEN') {
+        pricedThisRound[cand.address] = 1;
         if (cachedHoneypot(c.chainId, proj.address)) {
           proj.honeypot = true;
           dropHoneypotAlerts(k, proj.address);
@@ -1214,6 +1239,31 @@
       var hits2 = evalParticipantAlerts(p);
       for (var h2 = 0; h2 < hits2.length; h2++) pushAlert(k, p, hits2[h2].n, hits2[h2].reason);
     });
+    // Tracked TOKEN: price every round even if not in this round's candidates (match server)
+    var trackedTokKeys = Object.keys(tr.projects);
+    for (var tk = 0; tk < trackedTokKeys.length; tk++) {
+      var tp0 = tr.projects[trackedTokKeys[tk]];
+      if (!tp0 || tp0.dropped || tp0.kind !== 'TOKEN' || tp0.honeypot) continue;
+      var taddr = String(tp0.address || trackedTokKeys[tk]).toLowerCase();
+      if (pricedThisRound[taddr] || pricedThisRound[tp0.address] || pricedThisRound[trackedTokKeys[tk]]) continue;
+      if (cachedHoneypot(c.chainId, tp0.address || taddr)) {
+        tp0.honeypot = true;
+        dropHoneypotAlerts(k, tp0.address || taddr);
+        continue;
+      }
+      var price2 = await fetchTokenPriceUsd(c.chainId, tp0.priceToken || tp0.address || taddr);
+      var tokenHits2 = evalTokenAlerts(tp0, price2);
+      if (tokenHits2.length) {
+        var hp3 = await isHoneypotToken(c.chainId, tp0.address || taddr);
+        if (hp3) {
+          tp0.honeypot = true;
+          dropHoneypotAlerts(k, tp0.address || taddr);
+        } else {
+          tp0.honeypot = false;
+          for (var ti2 = 0; ti2 < tokenHits2.length; ti2++) pushAlert(k, tp0, tokenHits2[ti2].n, tokenHits2[ti2].reason);
+        }
+      }
+    }
     // 后台轻量筛查：每轮最多查 2 个尚未缓存的代币，不阻塞本轮渲染
     (function () {
       var pending = [];
@@ -1240,7 +1290,7 @@
     pruneDropped(tr);
     tr.lastScanAt = scan.at;
     tr.scannedBlocks = scan.scanned;
-    tr.status = '监测中：已扫描近 ' + scan.scanned + ' 块，跟踪 ' + Object.keys(tr.projects).length + ' 个相关合约（未达标只显示、不报警）';
+    tr.status = '监测中：已扫描近 ' + scan.scanned + ' 块，跟踪 ' + Object.keys(tr.projects).length + ' 个相关合约（gas前4+转账前4；已跟踪代币每轮查价；未达标只显示、不报警）';
   }
 
   async function updateSolTracker(k, reading) {
