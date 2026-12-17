@@ -63,6 +63,22 @@
           {
             "t": 1797459387758,
             "addr": "0x119f523e4c1d4153520bdc7bd35d184150254d1a"
+          },
+          {
+            "t": 1797497129702,
+            "addr": "0x3d8f02628508e0576df63f1b7f4e9e367cc67400"
+          },
+          {
+            "t": 1797497129702,
+            "addr": "0xf78bb5782c29dc181c01326c8fc41aee48a7d546"
+          },
+          {
+            "t": 1797497129702,
+            "addr": "0x5f7f0f1b445eb112803bdbe8b47092e34c777bbb"
+          },
+          {
+            "t": 1797497129702,
+            "addr": "0x933f6480dd241c604ba596efea118211b59ac002"
           }
         ],
         "firstAlert": null,
@@ -85,7 +101,11 @@
           "0x8d622aa41a0f28c446ddd71e1d1944eebed8cf41": 1,
           "0xda937193ac12bcfcb54f62879912a4c3a28dfcdb": 1,
           "0xa923fbd7a87680bef040d52e87b0f05b361a5d8a": 1,
-          "0x119f523e4c1d4153520bdc7bd35d184150254d1a": 1
+          "0x119f523e4c1d4153520bdc7bd35d184150254d1a": 1,
+          "0x3d8f02628508e0576df63f1b7f4e9e367cc67400": 1,
+          "0xf78bb5782c29dc181c01326c8fc41aee48a7d546": 1,
+          "0x5f7f0f1b445eb112803bdbe8b47092e34c777bbb": 1,
+          "0x933f6480dd241c604ba596efea118211b59ac002": 1
         },
         "discovered": true,
         "baselineAddrs": {
@@ -97,7 +117,7 @@
           "0xa923fbd7a87680bef040d52e87b0f05b361a5d8a": 1,
           "0x119f523e4c1d4153520bdc7bd35d184150254d1a": 1
         },
-        "checksAfterDiscover": 0
+        "checksAfterDiscover": 1
       },
       "0x33eecbf908478c10614626a9d304bfe18b78dd73": {
         "key": "0x33eecbf908478c10614626a9d304bfe18b78dd73",
@@ -130,12 +150,12 @@
         "checksAfterDiscover": 0
       }
     },
-    "lastAnomalyAt": 1797474725290,
+    "lastAnomalyAt": 1797497129702,
     "status": "监测中 · 项目 3（未达标不写入告警）"
   },
   "BTC": {
     "startedAt": 1797459309032,
-    "spikeReason": "未触发阈值",
+    "spikeReason": "绝对抬升 ≥ 2.00（基线 1.00）",
     "projects": {
       "铭文 JSON:swornet": {
         "key": "铭文 JSON:swornet",
@@ -178,9 +198,37 @@
         "name": "TESTZZ - test asset（铭文）",
         "mintSite": null,
         "explorer": "https://mempool.space/"
+      },
+      "BRC-20 mint:sati": {
+        "key": "BRC-20 mint:sati",
+        "events": [],
+        "firstAlert": null,
+        "secondAlert": null,
+        "priceStart": null,
+        "priceNow": null,
+        "priceUnknown": true,
+        "address": "BRC-20 mint:sati",
+        "kind": "BTC",
+        "name": "sati（铭文）",
+        "mintSite": null,
+        "explorer": "https://mempool.space/"
+      },
+      "BRC-20 mint:ABCD": {
+        "key": "BRC-20 mint:ABCD",
+        "events": [],
+        "firstAlert": null,
+        "secondAlert": null,
+        "priceStart": null,
+        "priceNow": null,
+        "priceUnknown": true,
+        "address": "BRC-20 mint:ABCD",
+        "kind": "BTC",
+        "name": "ABCD（铭文）",
+        "mintSite": null,
+        "explorer": "https://mempool.space/"
       }
     },
-    "lastAnomalyAt": 1797474581390,
-    "status": "监测中 · 铭文簇 2（完整唯一地址请看页面 30 秒检测）"
+    "lastAnomalyAt": 1797497126080,
+    "status": "监测中 · 铭文簇 3（完整唯一地址请看页面 30 秒检测）"
   }
 }
