@@ -1,7 +1,7 @@
 {
   "ETH": {
     "startedAt": 1797430979026,
-    "spikeReason": "绝对抬升 ≥ 0.0500（基线 0.0659）",
+    "spikeReason": "未触发阈值",
     "projects": {
       "0x907b128337d636f72dec8ecbfcc052d32f006da9": {
         "key": "0x907b128337d636f72dec8ecbfcc052d32f006da9",
@@ -98,14 +98,44 @@
           "0x119f523e4c1d4153520bdc7bd35d184150254d1a": 1
         },
         "checksAfterDiscover": 0
+      },
+      "0x33eecbf908478c10614626a9d304bfe18b78dd73": {
+        "key": "0x33eecbf908478c10614626a9d304bfe18b78dd73",
+        "events": [
+          {
+            "t": 1797474725290,
+            "addr": "0x8a41c30e5b0b88534b13cfbb7f8ffaf68cc91701"
+          }
+        ],
+        "firstAlert": null,
+        "secondAlert": null,
+        "priceStart": null,
+        "priceNow": null,
+        "priceUnknown": true,
+        "address": "0x33eecbf908478c10614626a9d304bfe18b78dd73",
+        "kind": "NFT",
+        "name": "Azimuth Points（AZP）",
+        "mintSite": null,
+        "twitter": null,
+        "supply": null,
+        "explorer": "https://etherscan.io/address/0x33eecbf908478c10614626a9d304bfe18b78dd73",
+        "priceToken": "0x33eecbf908478c10614626a9d304bfe18b78dd73",
+        "seenAddrs": {
+          "0x8a41c30e5b0b88534b13cfbb7f8ffaf68cc91701": 1
+        },
+        "discovered": true,
+        "baselineAddrs": {
+          "0x8a41c30e5b0b88534b13cfbb7f8ffaf68cc91701": 1
+        },
+        "checksAfterDiscover": 0
       }
     },
-    "lastAnomalyAt": 1797459387758,
-    "status": "监测中 · 项目 2（未达标不写入告警）"
+    "lastAnomalyAt": 1797474725290,
+    "status": "监测中 · 项目 3（未达标不写入告警）"
   },
   "BTC": {
     "startedAt": 1797459309032,
-    "spikeReason": "绝对抬升 ≥ 2.00（基线 1.00）",
+    "spikeReason": "未触发阈值",
     "projects": {
       "铭文 JSON:swornet": {
         "key": "铭文 JSON:swornet",
@@ -134,9 +164,23 @@
         "name": "Bitmap（铭文）",
         "mintSite": null,
         "explorer": "https://mempool.space/"
+      },
+      "铭文 JSON:TESTZZ - test asset": {
+        "key": "铭文 JSON:TESTZZ - test asset",
+        "events": [],
+        "firstAlert": null,
+        "secondAlert": null,
+        "priceStart": null,
+        "priceNow": null,
+        "priceUnknown": true,
+        "address": "铭文 JSON:TESTZZ - test asset",
+        "kind": "BTC",
+        "name": "TESTZZ - test asset（铭文）",
+        "mintSite": null,
+        "explorer": "https://mempool.space/"
       }
     },
-    "lastAnomalyAt": 1797459309032,
+    "lastAnomalyAt": 1797474581390,
     "status": "监测中 · 铭文簇 2（完整唯一地址请看页面 30 秒检测）"
   }
 }
