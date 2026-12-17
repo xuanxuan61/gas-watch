@@ -9,6 +9,7 @@ import { fileURLToPath } from "node:url";
 import * as ID from "./identify.mjs";
 import * as SOL from "./solana.mjs";
 import * as GR from "./graded.mjs";
+import * as HP from "./honeypot.mjs";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(__dirname, "..");
@@ -75,22 +76,42 @@ function isoNow() {
   return new Date().toISOString();
 }
 
+const FETCH_TIMEOUT_MS = Number(process.env.GASWATCH_FETCH_TIMEOUT_MS || 8000);
+
 async function fetchJson(url, opts = {}) {
-  const res = await fetch(url, {
-    ...opts,
-    headers: {
-      "User-Agent": "gas-watch/1.0 (+https://github.com/xuanxuan61/gas-watch)",
-      ...(opts.headers || {}),
-    },
-  });
-  if (!res.ok) throw new Error(url + " HTTP " + res.status);
-  return res.json();
+  const timeoutMs = opts.timeoutMs || FETCH_TIMEOUT_MS;
+  const { timeoutMs: _drop, ...rest } = opts;
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), timeoutMs);
+  try {
+    const res = await fetch(url, {
+      ...rest,
+      signal: ctrl.signal,
+      headers: {
+        "User-Agent": "gas-watch/1.0 (+https://github.com/xuanxuan61/gas-watch)",
+        ...(rest.headers || {}),
+      },
+    });
+    if (!res.ok) throw new Error(url + " HTTP " + res.status);
+    return await res.json();
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 async function fetchText(url) {
-  const res = await fetch(url, { headers: { "User-Agent": "gas-watch/1.0 (+https://github.com/xuanxuan61/gas-watch)" } });
-  if (!res.ok) throw new Error(url + " HTTP " + res.status);
-  return res.text();
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), FETCH_TIMEOUT_MS);
+  try {
+    const res = await fetch(url, {
+      signal: ctrl.signal,
+      headers: { "User-Agent": "gas-watch/1.0 (+https://github.com/xuanxuan61/gas-watch)" },
+    });
+    if (!res.ok) throw new Error(url + " HTTP " + res.status);
+    return await res.text();
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 async function rpcCall(urls, method, params) {
@@ -129,7 +150,10 @@ function readJson(file, fallback) {
 
 function writeJson(file, data) {
   fs.mkdirSync(path.dirname(file), { recursive: true });
-  fs.writeFileSync(file, JSON.stringify(data, null, 2) + "\n");
+  // Atomic write: a killed/crashed run can never leave a half-written file.
+  const tmp = file + ".tmp-" + process.pid;
+  fs.writeFileSync(tmp, JSON.stringify(data, null, 2) + "\n");
+  fs.renameSync(tmp, file);
 }
 
 function median(nums) {
@@ -183,10 +207,10 @@ function detectSpike(current, historyValues, { minAbs = 0, ratio = 2.0, absDelta
 }
 
 async function readBtc() {
-  const fees = await fetchJson("https://mempool.space/api/v1/fees/recommended");
+  const fees = await fetchJson("https://mempool.space/api/v1/fees/recommended", { timeoutMs: 15000 });
   let mempoolBlocks = null;
   try {
-    mempoolBlocks = await fetchJson("https://mempool.space/api/v1/fees/mempool-blocks");
+    mempoolBlocks = await fetchJson("https://mempool.space/api/v1/fees/mempool-blocks", { timeoutMs: 15000 });
   } catch {
     /* optional */
   }
@@ -258,10 +282,55 @@ function shortAddr(a) {
 
 const LP_RE = /positions?|liquidity|deposit|slipstream/i;
 
-async function attributeEvm(rpcs, explorerAddr, blocksToScan, chainId, endBlockOverride) {
+/** NFT Feishu gate: only alert when we can confirm mint still open (minted < max). */
+function nftCanAlert(proj, id) {
+  const max = (id && id.maxSupply) || (proj && proj.maxSupply) || null;
+  const minted = (id && id.totalSupply) || (proj && proj.totalSupply) || null;
+  const status = GR.nftMintability(max, minted);
+  if (status === "mintable") return true;
+  proj.nftMintStatus = status; // "full" | "unknown"
+  return false;
+}
+
+async function attributeEvm(rpcs, explorerAddr, blocksToScan, chainId, endBlockOverride, opts = {}) {
+  const lite = !!opts.lite;
   const caller = ID.makeCaller(rpcs, fetchJson);
   const latestNum = endBlockOverride || Number(ID.hexToBig(await caller.rpc('eth_blockNumber', [])));
   const scan = await ID.scanBlocks(caller, { endBlock: latestNum, count: blocksToScan, chainId });
+
+  const base = {
+    scannedBlocks: scan.scanned,
+    endBlock: latestNum,
+    skipped: [],
+    topContracts: scan.targets.slice(0, 12),
+    mintCollections: scan.collections.slice(0, 12),
+    tokenParts: (scan.tokenParts || []).slice(0, 12),
+    // Full ERC-20 Transfer list (before the gas top-12 slice), compact: used to add the
+    // top tokens by transfer count as candidates. Not written to status in projects mode.
+    tokenPartsAll: (scan.tokenParts || []).map((t) => ({
+      address: t.address, gasUsed: t.gasUsed || 0, txCount: t.txCount || 0,
+      uniqueSenders: t.uniqueSenders || 0, infra: t.infra || null,
+    })),
+  };
+
+  if (lite) {
+    const topColl = (scan.collections || []).find((c) => c && !c.infra);
+    const nonInfra = (scan.targets || []).filter((x) => x && !x.infra && x.address !== 'CREATE');
+    const pick = topColl || nonInfra[0] || null;
+    return {
+      ...base,
+      top: pick
+        ? { address: pick.address, explorer: explorerAddr.replace('{addr}', pick.address), method: pick.method || ID.methodLabel(pick.topSelector), mintLike: !!topColl }
+        : null,
+      kind: topColl ? 'mint' : (pick ? 'gas-top' : 'none'),
+      identity: null,
+      projectName: null,
+      supplyHint: null,
+      mintSite: null,
+      mintSiteNote: 'lite',
+      summary: '轻量扫描近 ' + scan.scanned + ' 块，候选 NFT ' + (scan.collections || []).length + ' / 代币日志 ' + (scan.tokenParts || []).length + ' / 调用目标 ' + (scan.targets || []).length + '（分级判定自行识别前 4）。',
+    };
+  }
 
   const idCache = new Map();
   async function ident(addr) {
@@ -279,14 +348,7 @@ async function attributeEvm(rpcs, explorerAddr, blocksToScan, chainId, endBlockO
     if (id.standard === 'ERC-20') { skipped.push({ address: c.address, why: 'ERC-20' }); continue; }
     mintCandidates.push({ c, id });
   }
-
-  const base = {
-    scannedBlocks: scan.scanned,
-    endBlock: latestNum,
-    skipped,
-    topContracts: scan.targets.slice(0, 6),
-    mintCollections: scan.collections.slice(0, 6),
-  };
+  base.skipped = skipped;
 
   if (mintCandidates.length) {
     const { c, id } = mintCandidates[0];
@@ -351,7 +413,7 @@ async function attributeEvm(rpcs, explorerAddr, blocksToScan, chainId, endBlockO
 
 async function attributeBtc(reading) {
   let scan = null;
-  try { scan = await ID.scanBtcBlocks(fetchText, fetchJson, 3); } catch (e) { scan = null; }
+  try { scan = await ID.scanBtcBlocks(fetchText, fetchJson, 2); } catch (e) { scan = null; }
   const note = 'BTC 没有 mint 网站概念；铭文/符文项目通常没有可从链上确认的官网，因此不给 mint 网站。';
   if (!scan) {
     return { projectName: null, supplyHint: null, mintSite: null, mintSiteNote: note, summary: '当前最快 ' + reading.gas + ' sat/vB。BTC 区块扫描失败，无法判断铭文/符文聚集。', topContracts: [], top: null, scannedBlocks: 0 };
@@ -396,12 +458,94 @@ function buildGradedAlert({ chainReading, spike, proj, n, reason }) {
     project: proj.name || ("未知 " + shortAddr(proj.address)),
     mintSite: proj.mintSite || "未找到",
     oneLiner: reason + "。项目：" + (proj.name || shortAddr(proj.address)) + "（" + (KIND_LABEL[proj.kind] || proj.kind) + "）。",
-    supply: proj.supply || (proj.kind === "TOKEN" ? (proj.priceUnknown ? "价格未知" : ("现价 $" + proj.priceNow)) : "总量未知"),
+    supply: proj.kind === "NFT" ? nftAlertSupply(proj.supply) : (proj.supply || (proj.kind === "TOKEN" ? (proj.priceUnknown ? "价格未知" : ("现价 $" + proj.priceNow)) : "总量未知")),
     explorer: proj.explorer || chainReading.explorer,
     kind: proj.kind,
     contract: proj.address,
     twitter: proj.twitter || null,
   };
+}
+
+// NFT alert supply: always show total and minted progress. Legacy strings are converted without inventing numbers.
+function nftAlertSupply(sup) {
+  if (!sup) return "总量未知 · 已铸造未知";
+  const s = String(sup);
+  if (/总量/.test(s) && /已铸造/.test(s)) return s;
+  let m = /^已铸造\/当前供应 (\d+)/.exec(s);
+  if (m) return "总量未知 · 已铸造 " + m[1];
+  m = /^总量 ([\d,]+)/.exec(s);
+  if (m) return "总量 " + m[1].replace(/,/g, "") + " · 已铸造未知" + (s.includes("来自链上元数据描述") ? "（总量来自链上元数据描述）" : "");
+  if (s === "总量未知") return "总量未知 · 已铸造未知";
+  return s;
+}
+
+const NFT_SUPPLY_RPCS = { ETH: ETH_RPCS, BSC: BSC_RPCS, BASE: BASE_RPCS, XLAYER: XLAYER_RPCS };
+const nftSupplyCache = new Map(); // key -> { at, text }
+const NFT_SUPPLY_TTL_MS = 60 * 1000;
+
+async function nftEthCall(rpcs, to, data) {
+  for (const url of rpcs) {
+    try {
+      const res = await fetch(url, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "eth_call", params: [{ to, data }, "latest"] }),
+        signal: AbortSignal.timeout(6000),
+      });
+      if (!res.ok) continue;
+      const j = await res.json();
+      if (j && typeof j.result === "string") return { ok: true, result: j.result };
+      if (j && j.error) return { ok: true, result: "0x" }; // reverted: method not present
+    } catch { /* try next rpc */ }
+  }
+  return { ok: false, result: null };
+}
+
+/** Read NFT cap (maxSupply) and minted (totalSupply) from chain. Returns text or null if RPC failed. */
+async function readNftSupplyText(chain, addr) {
+  const rpcs = NFT_SUPPLY_RPCS[chain];
+  if (!rpcs || !/^0x[0-9a-fA-F]{40}$/.test(addr || "")) return null;
+  const key = chain + ":" + addr.toLowerCase();
+  const hit = nftSupplyCache.get(key);
+  if (hit && Date.now() - hit.at < NFT_SUPPLY_TTL_MS) return hit.text;
+  const [tsR, msR] = await Promise.all([
+    nftEthCall(rpcs, addr, "0x18160ddd"),
+    nftEthCall(rpcs, addr, "0xd5abeb01"),
+  ]);
+  if (!tsR.ok && !msR.ok) return null;
+  const ts = tsR.ok ? ID.decodeUint(tsR.result || "") : null;
+  const ms = msR.ok ? ID.decodeUint(msR.result || "") : null;
+  const minted = ts != null && ts < 10n ** 40n ? ts.toString() : null;
+  const max = ms != null && ms > 0n && ms < 10n ** 30n ? ms.toString() : null;
+  const text = ID.formatNftSupply(max, minted);
+  nftSupplyCache.set(key, { at: Date.now(), text });
+  return text;
+}
+
+/** Refresh NFT supply text on tracked projects and stored graded alerts (display only; does not resend). */
+async function refreshNftSupplies(tracking, alerts) {
+  const jobs = [];
+  for (const chain of Object.keys(tracking || {})) {
+    const tr = tracking[chain];
+    if (!tr || !tr.projects) continue;
+    for (const p of Object.values(tr.projects)) {
+      if (p && p.kind === "NFT") jobs.push({ chain, addr: p.address || p.key, set: (t) => { p.supply = t; } });
+    }
+  }
+  for (const a of (alerts && alerts.items) || []) {
+    if (a && a.kind === "NFT") jobs.push({ chain: a.chain, addr: a.contract, set: (t) => { a.supply = t; } });
+  }
+  await Promise.all(jobs.map(async (j) => {
+    try {
+      const t = await readNftSupplyText(j.chain, j.addr);
+      if (t) j.set(t);
+      else if (j.chain in NFT_SUPPLY_RPCS) { /* RPC failed: keep previous text */ }
+    } catch { /* keep previous */ }
+  }));
+  // Legacy NFT alert strings that could not be refreshed still show both labels.
+  for (const a of (alerts && alerts.items) || []) {
+    if (a && a.kind === "NFT") a.supply = nftAlertSupply(a.supply);
+  }
 }
 
 function ensureTracker(tracking, chain, spike) {
@@ -422,92 +566,320 @@ function ensureProj(tr, key, seed) {
     if (seed.mintSite && !p.mintSite) p.mintSite = seed.mintSite;
     if (seed.kind) p.kind = seed.kind;
     if (seed.supply && !p.supply) p.supply = seed.supply;
+    // NFT: keep the total + minted progress text current when re-identified
+    if (seed.supply && p.kind === "NFT" && seed.kind === "NFT" && /已铸造/.test(seed.supply)) p.supply = seed.supply;
     if (seed.twitter && !p.twitter) p.twitter = seed.twitter;
   }
   return tr.projects[key];
 }
 
-async function gradedFromEvmAttribution({ chainReading, spike, attribution, tracking, chainId, newAlerts }) {
+function participantsMap(entry) {
+  const out = {};
+  if (!entry) return out;
+  if (Array.isArray(entry.senders)) {
+    for (const s of entry.senders) if (s) out[String(s).toLowerCase()] = 1;
+  } else if (entry.senders && typeof entry.senders === "object") {
+    for (const s of Object.keys(entry.senders)) if (s) out[String(s).toLowerCase()] = 1;
+  }
+  if (entry.signers && typeof entry.signers === "object") {
+    for (const s of Object.keys(entry.signers)) if (s) out[String(s)] = 1;
+  }
+  if (entry.participants && typeof entry.participants === "object") {
+    for (const s of Object.keys(entry.participants)) if (s) out[String(s).toLowerCase()] = 1;
+  }
+  return out;
+}
+
+/**
+ * Align with live.js updateEvmTracker:
+ * - each round look at top 4 candidates (NFT mint / ERC-20 Transfer / other targets by gas)
+ * - already-tracked non-TOKEN projects keep advancing check windows even if not in top 4
+ * - tracked TOKEN projects get a price check every round (improvement over page-only-top)
+ */
+async function gradedFromEvmAttribution({ chainReading, spike, attribution, tracking, chainId, newAlerts, rpcs }) {
   const tr = ensureTracker(tracking, chainReading.chain, spike);
   const now = Date.now();
-  const id = attribution.identity;
-  const top = attribution.top;
-  if (!top || !top.address) {
-    tr.status = "有 gas 异动但未归因到合约";
-    return;
+  const explorerTmpl = chainReading.explorerAddr || "https://etherscan.io/address/{addr}";
+  const caller = ID.makeCaller(rpcs || ETH_RPCS, fetchJson);
+  const idCache = new Map();
+  async function ident(addr) {
+    const key = String(addr).toLowerCase();
+    if (!idCache.has(key)) idCache.set(key, await ID.identifyContract(caller, key, { fetchText, fetchJson, chainId }));
+    return idCache.get(key);
   }
-  let kind = "OTHER";
-  if (attribution.kind === "mint" || attribution.kind === "mint-selector") kind = "NFT";
-  if (id && (id.standard === "ERC-721" || id.standard === "ERC-1155")) kind = "NFT";
-  if (id && id.standard === "ERC-20") kind = "TOKEN";
-  const name = attribution.projectName || null;
-  const proj = ensureProj(tr, top.address.toLowerCase(), {
-    address: top.address.toLowerCase(),
-    kind,
-    name,
-    mintSite: attribution.mintSite || null,
-    twitter: (id && id.twitter) || null,
-    supply: attribution.supplyHint || null,
-    explorer: top.explorer,
-    priceToken: (id && id.address) || top.address,
-  });
-  const parts = {};
+
+  const candidates = [];
   for (const c of attribution.mintCollections || []) {
-    if ((c.address || "").toLowerCase() === proj.address && Array.isArray(c.senders)) {
-      for (const s of c.senders) if (s) parts[String(s).toLowerCase()] = 1;
-    }
+    if (!c || !c.address || c.infra) continue;
+    candidates.push({
+      address: String(c.address).toLowerCase(),
+      gas: c.gasUsed || 0,
+      hintKind: "NFT",
+      participants: participantsMap(c),
+      minted: c.minted || 0,
+    });
+  }
+  for (const c of attribution.tokenParts || []) {
+    if (!c || !c.address || c.infra) continue;
+    if ((c.txCount || 0) < 3) continue;
+    candidates.push({
+      address: String(c.address).toLowerCase(),
+      gas: c.gasUsed || 0,
+      hintKind: "TOKEN",
+      participants: participantsMap(c),
+      minted: 0,
+    });
   }
   for (const c of attribution.topContracts || []) {
-    if ((c.address || "").toLowerCase() === proj.address && Array.isArray(c.senders)) {
-      for (const s of c.senders) if (s) parts[String(s).toLowerCase()] = 1;
+    if (!c || !c.address || c.infra || c.address === "CREATE") continue;
+    candidates.push({
+      address: String(c.address).toLowerCase(),
+      gas: c.gasUsed || 0,
+      hintKind: "OTHER",
+      participants: participantsMap(c),
+      minted: 0,
+    });
+  }
+  candidates.sort((a, b) => b.gas - a.gas);
+  const seen = {};
+  const top = [];
+  for (const cand of candidates) {
+    if (top.length >= 4) break;
+    if (seen[cand.address]) continue;
+    seen[cand.address] = 1;
+    top.push(cand);
+  }
+
+  // Also track the top 4 ERC-20 tokens by Transfer count (txCount), taken from the full
+  // token list rather than the gas top-12 slice, so a busy token with low gas per tx
+  // (e.g. 善绵绵) is still discovered. Merged with the gas top 4; duplicates skipped.
+  {
+    const byCount = (attribution.tokenPartsAll || attribution.tokenParts || [])
+      .filter((c) => c && c.address && !c.infra && (c.txCount || 0) >= 3)
+      .map((c) => ({
+        address: String(c.address).toLowerCase(),
+        gas: c.gasUsed || 0,
+        txCount: c.txCount || 0,
+        hintKind: "TOKEN",
+        participants: participantsMap(c),
+        minted: 0,
+        byTransferCount: true,
+      }))
+      .sort((a, b) => b.txCount - a.txCount || b.gas - a.gas);
+    let added = 0;
+    const seenCount = {};
+    for (const cand of byCount) {
+      if (added >= 4) break;
+      if (seenCount[cand.address]) continue;
+      seenCount[cand.address] = 1;
+      added++;
+      if (seen[cand.address]) continue;
+      seen[cand.address] = 1;
+      top.push(cand);
     }
   }
-  GR.mergeParticipants(proj, parts, now);
 
-  if (kind === "TOKEN") {
-    const price = await GR.fetchTokenPriceUsd(chainId, proj.priceToken || proj.address);
-    const hits = GR.evalTokenAlerts(proj, price);
-    for (const h of hits) newAlerts.push(buildGradedAlert({ chainReading, spike, proj, n: h.n, reason: h.reason }));
-  } else {
-    const hits = GR.evalParticipantAlerts(proj, now);
-    for (const h of hits) newAlerts.push(buildGradedAlert({ chainReading, spike, proj, n: h.n, reason: h.reason }));
+  const pricedThisRound = {};
+
+  // Identify top candidates in parallel (big win vs sequential metadata fetches)
+  const idByAddr = {};
+  await Promise.all(top.map(async (cand) => {
+    try { idByAddr[cand.address] = await ident(cand.address); }
+    catch { idByAddr[cand.address] = null; }
+  }));
+
+  for (const cand of top) {
+    const id = idByAddr[cand.address];
+    if (id && id.infra) continue;
+    if (id && LP_RE.test((id.name || "") + " " + (id.symbol || ""))) continue;
+    let kind = GR.classifyFromIdentity(id, cand.hintKind || "OTHER");
+    if (cand.minted && kind === "OTHER") kind = "NFT";
+    if (cand.hintKind === "TOKEN" && kind === "OTHER") kind = "TOKEN";
+    const name = id && id.name
+      ? id.name + (id.symbol && id.symbol !== id.name ? "（" + id.symbol + "）" : "")
+      : null;
+    const proj = ensureProj(tr, cand.address, {
+      address: cand.address,
+      kind,
+      name,
+      mintSite: (id && id.website) || null,
+      twitter: (id && id.twitter) || null,
+      supply: id ? ID.formatSupply(id) : null,
+      explorer: explorerTmpl.replace("{addr}", cand.address),
+      priceToken: (id && id.address) || cand.address,
+    });
+    if (id) {
+      if (id.maxSupply != null) proj.maxSupply = id.maxSupply;
+      if (id.totalSupply != null) proj.totalSupply = id.totalSupply;
+      if (id.website && !proj.mintSite) proj.mintSite = id.website;
+      if (id.implementation) proj.implementation = id.implementation;
+    }
+    if (kind && proj.kind !== kind && !proj.firstAlert) proj.kind = kind;
+    if (name && !proj.name) proj.name = name;
+    GR.mergeParticipants(proj, cand.participants, now);
+
+    if (kind === "TOKEN") {
+      pricedThisRound[cand.address] = 1;
+      const block = await HP.isBlockedToken(chainId, proj.address, rpcs);
+      if (block.blocked) {
+        proj.honeypot = true; // reuse hide/alert/feishu filters
+        if (block.reason === "unrenounced") proj.unrenounced = true;
+        continue;
+      }
+      proj.honeypot = false;
+      proj.unrenounced = false;
+      const market = await GR.fetchTokenMarket(chainId, proj.priceToken || proj.address);
+      const hits = GR.evalTokenAlerts(proj, market);
+      for (const h of hits) newAlerts.push(buildGradedAlert({ chainReading, spike, proj, n: h.n, reason: h.reason }));
+    } else {
+      if (kind === "NFT" && !nftCanAlert(proj, id)) {
+        // full or unknown mintability → do not Feishu-alert
+        continue;
+      }
+      const hits = GR.evalParticipantAlerts(proj);
+      for (const h of hits) newAlerts.push(buildGradedAlert({ chainReading, spike, proj, n: h.n, reason: h.reason }));
+    }
   }
+
+  // Advance already-tracked NFT/OTHER not in top this round (same as live.js)
+  for (const key of Object.keys(tr.projects || {})) {
+    const p = tr.projects[key];
+    if (!p || p.dropped || p.kind === "TOKEN") continue;
+    if (seen[key]) continue;
+    if (!p.discovered) continue;
+    if (p.kind === "NFT") {
+      // Re-check mintability from stored supply text is weak; require identity refresh when possible.
+      let id2 = null;
+      try { id2 = await ident(p.address || key); } catch {}
+      if (!nftCanAlert(p, id2)) continue;
+    }
+    const hits = GR.evalParticipantAlerts(p);
+    for (const h of hits) newAlerts.push(buildGradedAlert({ chainReading, spike, proj: p, n: h.n, reason: h.reason }));
+  }
+
+  // Tracked TOKEN projects: price every round even if not in top 4 (parallel)
+  const trackedTokens = Object.keys(tr.projects || {})
+    .map((key) => tr.projects[key])
+    .filter((p) => p && !p.dropped && p.kind === "TOKEN" && !p.honeypot && !pricedThisRound[p.key || p.address]);
+  await Promise.all(trackedTokens.map(async (p) => {
+    const block = await HP.isBlockedToken(chainId, p.address || p.key, rpcs);
+    if (block.blocked) {
+      p.honeypot = true;
+      if (block.reason === "unrenounced") p.unrenounced = true;
+      return;
+    }
+    p.honeypot = false;
+    p.unrenounced = false;
+    const market = await GR.fetchTokenMarket(chainId, p.priceToken || p.address || p.key);
+    const hits = GR.evalTokenAlerts(p, market);
+    for (const h of hits) newAlerts.push(buildGradedAlert({ chainReading, spike, proj: p, n: h.n, reason: h.reason }));
+  }));
+
   GR.pruneDropped(tr);
-  tr.status = "监测中 · 项目 " + Object.keys(tr.projects).length + "（未达标不写入告警）";
+  tr.status = "监测中 · 项目 " + Object.keys(tr.projects).length + "（前4+已跟踪继续累计；未达标不写入告警）";
 }
 
 async function gradedFromBtc({ chainReading, spike, attribution, tracking, newAlerts }) {
   const tr = ensureTracker(tracking, "BTC", spike);
-  const scan = attribution.btcScan;
-  if (!scan) { tr.status = "BTC 扫描失败"; return; }
-  const names = Object.entries(scan.names || {}).sort((a, b) => b[1] - a[1]).slice(0, 3);
-  if (!names.length && scan.runeMints > 0) {
-    ensureProj(tr, "rune:cluster", { address: "rune:cluster", kind: "BTC", name: "符文活动簇", mintSite: null, explorer: chainReading.explorer });
-    tr.status = "监测中 · 符文有活动，但 Actions 路径未收集唯一地址，暂不报参与地址警";
+  const scan = attribution && attribution.btcScan;
+  if (!scan) {
+    for (const p of Object.values(tr.projects || {})) {
+      if (!p || p.dropped || !p.discovered) continue;
+      const hits = GR.evalParticipantAlerts(p);
+      for (const h of hits) newAlerts.push(buildGradedAlert({ chainReading, spike, proj: p, n: h.n, reason: h.reason }));
+    }
+    GR.pruneDropped(tr);
+    tr.status = "BTC 扫描失败，已推进已跟踪簇的检测窗口";
     return;
   }
-  for (const [key] of names) {
-    const label = key.split(":").slice(1).join(":") + "（铭文）";
-    ensureProj(tr, key, { address: key, kind: "BTC", name: label, mintSite: null, explorer: chainReading.explorer });
+  const partsByKey = scan.participants || {};
+  const names = Object.entries(scan.names || {}).sort((a, b) => b[1] - a[1]);
+  const seen = {};
+  const tipHeight = (scan.blocks && scan.blocks[0] && scan.blocks[0].height) || null;
+
+  for (const [key, n] of names.slice(0, 8)) {
+    seen[key] = 1;
+    let label;
+    let mintSite = null;
+    if (key === "rune:cluster") label = "符文活动簇";
+    else if (key.startsWith("BRC-20:")) {
+      const tick = key.slice("BRC-20:".length);
+      label = tick + "（BRC-20）";
+      if (tick) mintSite = "https://unisat.io/brc20/" + encodeURIComponent(tick);
+    } else if (key.startsWith("Bitmap:")) label = "Bitmap（铭文）";
+    else if (key.startsWith("inscription:")) label = "未识别铭文簇";
+    else label = key.split(":").slice(1).join(":") + "（铭文）";
+
+    const proj = ensureProj(tr, key, {
+      address: key,
+      kind: "BTC",
+      name: label,
+      mintSite,
+      explorer: tipHeight ? ("https://mempool.space/block/" + tipHeight) : chainReading.explorer,
+    });
+    const parts = partsByKey[key] || {};
+    GR.mergeParticipants(proj, parts, Date.now());
+    const hits = GR.evalParticipantAlerts(proj);
+    for (const h of hits) newAlerts.push(buildGradedAlert({ chainReading, spike, proj, n: h.n, reason: h.reason }));
   }
-  tr.status = "监测中 · 铭文簇 " + names.length + "（完整唯一地址请看页面 30 秒检测）";
+
+  for (const key of Object.keys(tr.projects || {})) {
+    const p = tr.projects[key];
+    if (!p || p.dropped || seen[key] || !p.discovered) continue;
+    const hits = GR.evalParticipantAlerts(p);
+    for (const h of hits) newAlerts.push(buildGradedAlert({ chainReading, spike, proj: p, n: h.n, reason: h.reason }));
+  }
+
+  GR.pruneDropped(tr);
+  tr.status = "监测中 · BTC 簇 " + Object.keys(tr.projects).length + "（唯一地址分级；未达标不报警）";
 }
 
 async function gradedFromSol({ chainReading, spike, attribution, tracking, newAlerts }) {
   const tr = ensureTracker(tracking, "SOL", spike);
-  const top = attribution.top;
-  if (!top) { tr.status = "Solana 未归因"; return; }
-  ensureProj(tr, top.address, {
-    address: top.address,
-    kind: "OTHER",
-    name: attribution.projectName || null,
-    mintSite: null,
-    explorer: top.explorer,
-  });
-  tr.status = "监测中 · Solana 程序级（唯一签名者请看页面实时检测）";
+  const progs = (attribution.programs || attribution.topContracts || []).filter((p) => p && !p.infra);
+  const list = progs.length
+    ? progs
+    : (attribution.top ? [{ address: attribution.top.address, explorer: attribution.top.explorer, signers: {}, method: null }] : []);
+  const seen = {};
+  const topN = list.slice(0, 3);
+
+  for (const p of topN) {
+    const addr = p.address || p.program;
+    if (!addr) continue;
+    seen[addr] = 1;
+    const known = p.known || p.method || null;
+    let kind = "OTHER";
+    if (known && /pump|raydium|orca|jupiter|meteora/i.test(String(known))) kind = "TOKEN";
+    const proj = ensureProj(tr, addr, {
+      address: addr,
+      kind,
+      name: known && known !== "未知程序" ? String(known) + "（程序）" : null,
+      mintSite: null,
+      explorer: p.explorer || ("https://solscan.io/account/" + addr),
+    });
+    GR.mergeParticipants(proj, participantsMap(p), Date.now());
+    if (kind === "TOKEN") {
+      proj.priceUnknown = true;
+      if (!proj.priceBootstrapped) proj.priceBootstrapped = true;
+    } else {
+      const hits = GR.evalParticipantAlerts(proj);
+      for (const h of hits) newAlerts.push(buildGradedAlert({ chainReading, spike, proj, n: h.n, reason: h.reason }));
+    }
+  }
+
+  for (const key of Object.keys(tr.projects || {})) {
+    const p = tr.projects[key];
+    if (!p || p.dropped || p.kind === "TOKEN" || seen[key] || !p.discovered) continue;
+    const hits = GR.evalParticipantAlerts(p);
+    for (const h of hits) newAlerts.push(buildGradedAlert({ chainReading, spike, proj: p, n: h.n, reason: h.reason }));
+  }
+
+  GR.pruneDropped(tr);
+  tr.status = "监测中 · Solana 程序 " + Object.keys(tr.projects).length + "（唯一签名者分级；未达标不报警）";
 }
 
-async function main() {
+export async function runOnce(opts = {}) {
+  const mode = opts.mode || "full";
   fs.mkdirSync(DATA, { recursive: true });
   const historyPath = path.join(DATA, "history.json");
   const statusPath = path.join(DATA, "status.json");
@@ -517,14 +889,56 @@ async function main() {
   for (const k of ["BTC", "ETH", "XLAYER", "BSC", "BASE", "SOL"]) if (!Array.isArray(history[k])) history[k] = [];
   const alerts = readJson(alertsPath, { items: [] });
   const trackingPath = path.join(DATA, "tracking.json");
-  const tracking = readJson(trackingPath, {});
+  // Gas-only passes never use tracking; skipping the (large) file keeps gas checks light
+  // and avoids holding a second copy in memory while a projects pass runs.
+  const tracking = mode === "gas" ? {} : readJson(trackingPath, {});
+  if (mode !== "gas") {
+    // proj.events is a deprecated, write-only log that grew without bound (230MB+ file,
+    // ~700MB heap) and led to heap-OOM crashes. Drop it on load.
+    for (const tr of Object.values(tracking || {})) {
+      if (!tr || !tr.projects || typeof tr.projects !== "object") continue;
+      for (const p of Object.values(tr.projects)) {
+        if (p && Array.isArray(p.events) && p.events.length) p.events = [];
+        if (!p) continue;
+        // TOKEN alerts are price-based; their address sets are never read. Drop them.
+        if (p.kind === "TOKEN") {
+          if (p.seenAddrs) delete p.seenAddrs;
+          if (p.baselineAddrs) delete p.baselineAddrs;
+          continue;
+        }
+        // NFT / OTHER / BTC: once the 2nd alert fired or its window closed, no further
+        // alert can be produced, so the address sets are no longer needed. The project
+        // record itself stays, so it is not rediscovered and alerted again.
+        if (p.secondAlert || p.secondWindowClosed) {
+          if (p.seenAddrs) delete p.seenAddrs;
+          if (p.baselineAddrs) delete p.baselineAddrs;
+          if (p.firstAlert && p.firstAlert.addrs) delete p.firstAlert.addrs;
+        }
+      }
+    }
+  }
   const forceAttr = process.env.FORCE_ATTRIBUTION === "1";
 
   console.log("[gas-watch] start " + nowShanghai() + " (Asia/Shanghai)");
 
   const readings = {};
   const errors = {};
+  const snapshotPath = path.join(DATA, "latest_readings.json");
+  const spikeLogPath = path.join(DATA, "spike_events.json");
+  const cursorPath = path.join(DATA, "project_cursor.json");
 
+  if (mode === "projects") {
+    const snap = readJson(snapshotPath, null);
+    if (!snap || !snap.readings) {
+      console.log("[gas-watch] projects skip: no gas snapshot yet");
+      return;
+    }
+    Object.assign(readings, snap.readings);
+    Object.assign(errors, snap.errors || {});
+    console.log("[gas-watch] projects start " + nowShanghai() + " from snapshot " + (snap.atShanghai || ""));
+  } else {
+  await Promise.all([
+  (async () => {
   try {
     readings.BTC = await readBtc();
     console.log("BTC", readings.BTC.gas, readings.BTC.unit);
@@ -532,7 +946,8 @@ async function main() {
     errors.BTC = String(e.message || e);
     console.error("BTC fail", e);
   }
-
+  })(),
+  (async () => {
   try {
     readings.ETH = await readEvm({
       name: "ETH",
@@ -551,7 +966,8 @@ async function main() {
     errors.ETH = String(e.message || e);
     console.error("ETH fail", e);
   }
-
+  })(),
+  (async () => {
   try {
     readings.XLAYER = await readEvm({
       name: "XLAYER",
@@ -568,8 +984,8 @@ async function main() {
     errors.XLAYER = String(e.message || e);
     console.error("XLAYER fail", e);
   }
-
-
+  })(),
+  (async () => {
   try {
     readings.BASE = await readEvm({
       name: "BASE",
@@ -584,7 +1000,8 @@ async function main() {
     errors.BASE = String(e.message || e);
     console.error("BASE fail", e);
   }
-
+  })(),
+  (async () => {
   try {
     readings.BSC = await readEvm({
       name: "BSC",
@@ -599,7 +1016,8 @@ async function main() {
     errors.BSC = String(e.message || e);
     console.error("BSC fail", e);
   }
-
+  })(),
+  (async () => {
   try {
     readings.SOL = await SOL.readSolana({ blocks: 4 });
     console.log("SOL priority fee p90", readings.SOL.gas, "lamports; tps", readings.SOL.metrics.nonVoteTps);
@@ -607,140 +1025,203 @@ async function main() {
     errors.SOL = String(e.message || e);
     console.error("SOL fail", e);
   }
+  })(),
+  ]);
+  }
 
   const newAlerts = [];
-
-  if (readings.BTC) {
-    const hist = history.BTC.map((h) => h.gas);
-    const spike = detectSpike(readings.BTC.gas, hist, { minAbs: 3, ratio: 2.5, absDelta: 2, minSamples: 4 });
-    let attribution = null;
-    if (spike.anomaly || forceAttr || tracking.BTC) {
-      attribution = await attributeBtc(readings.BTC);
-      if (spike.anomaly || tracking.BTC) await gradedFromBtc({ chainReading: readings.BTC, spike, attribution, tracking, newAlerts });
-      if (!spike.anomaly && tracking.BTC && Date.now() - (tracking.BTC.lastAnomalyAt || 0) > GR.TRACK_GRACE_MS) delete tracking.BTC;
+  const spikeLog = readJson(spikeLogPath, {});
+  const projectCursor = readJson(cursorPath, {});
+  function projectSpike(chain, spike) {
+    if (mode !== "projects") return spike;
+    const snap = readJson(snapshotPath, {});
+    const stored = snap.spikes && snap.spikes[chain];
+    const base = stored ? { ...stored } : { ...spike };
+    const seen = Number(projectCursor[chain] || 0);
+    const missed = (spikeLog[chain] || []).filter((e) => e && e.at > seen);
+    if (missed.length && !base.anomaly) {
+      base.anomaly = true;
+      base.reason = missed[missed.length - 1].reason || base.reason;
     }
-    history.BTC.push({ t: isoNow(), gas: readings.BTC.gas, metrics: readings.BTC.metrics });
+    return base;
+  }
+
+  const lite = mode === "projects";
+  const chainJobs = [];
+
+  async function processBtc() {
+    if (!readings.BTC) {
+      if (!(mode === "projects" && tracking.BTC)) return;
+      readings.BTC = {
+        chain: "BTC",
+        chainLabel: "Bitcoin 主网",
+        unit: "sat/vB",
+        gas: null,
+        metrics: {},
+        explorer: "https://mempool.space/",
+      };
+    }
+    const hist = (history.BTC || []).map((h) => h.gas);
+    let spike = detectSpike(readings.BTC.gas ?? 0, hist, { minAbs: 3, ratio: 2.5, absDelta: 2, minSamples: 4 });
+    let attribution = null;
+    spike = projectSpike("BTC", spike);
+    if (mode !== "gas" && (spike.anomaly || forceAttr || tracking.BTC)) {
+      const t0 = Date.now();
+      try {
+        attribution = await attributeBtc(readings.BTC);
+        if (spike.anomaly || tracking.BTC) await gradedFromBtc({ chainReading: readings.BTC, spike, attribution, tracking, newAlerts });
+      } catch (e) {
+        console.error("[gas-watch] BTC projects error", e && e.message);
+        // Still advance check windows for already-tracked clusters when scan fails
+        const tr = tracking.BTC;
+        if (tr && tr.projects) {
+          for (const p of Object.values(tr.projects)) {
+            if (!p || p.dropped || !p.discovered) continue;
+            const hits = GR.evalParticipantAlerts(p);
+            for (const h of hits) newAlerts.push(buildGradedAlert({ chainReading: readings.BTC, spike, proj: p, n: h.n, reason: h.reason }));
+          }
+          tr.status = "BTC 扫描暂时失败，已推进检测窗口（" + (e && e.message || "error") + "）";
+        }
+      }
+      if (!spike.anomaly && tracking.BTC && Date.now() - (tracking.BTC.lastAnomalyAt || 0) > GR.TRACK_GRACE_MS) delete tracking.BTC;
+      if (lite) console.log("[gas-watch] BTC projects " + (Date.now() - t0) + "ms");
+    }
+    if (mode !== "projects") history.BTC.push({ t: isoNow(), gas: readings.BTC.gas, metrics: readings.BTC.metrics });
     readings.BTC.spike = spike;
     readings.BTC.attribution = attribution;
   }
 
-  if (readings.ETH) {
+  async function processEth() {
+    if (!readings.ETH) return;
     const hist = history.ETH.map((h) => h.gas);
-    const spike = detectSpike(readings.ETH.gas, hist, { minAbs: 0.03, ratio: 2.0, absDelta: 0.05, minSamples: 4 });
-    if (readings.ETH.metrics.utilization != null && readings.ETH.metrics.utilization >= 0.92) {
-      const utilHist = history.ETH.map((h) => h.metrics?.utilization).filter((x) => x != null);
-      if (utilHist.length >= 4 && readings.ETH.metrics.utilization > median(utilHist) + 0.15) {
-        spike.anomaly = true;
-        spike.reason = (spike.reason && spike.reason !== "未触发阈值" ? spike.reason + "；" : "") + "区块利用率飙高";
-      }
-    }
+    let spike = detectSpike(readings.ETH.gas, hist, { minAbs: 0.03, ratio: 2.0, absDelta: 0.05, minSamples: 4 });
+    // utilization bump (kept from prior logic if present inline — see below util helper)
+    spike = applyUtilSpike(spike, readings.ETH, history.ETH);
     let attribution = null;
-    if (spike.anomaly || forceAttr || tracking.ETH) {
-      attribution = await attributeEvm(ETH_RPCS, readings.ETH.explorerAddr, Number(process.env.ATTRIBUTION_BLOCKS || 6), 1, process.env.REPLAY_ETH_BLOCK ? Number(process.env.REPLAY_ETH_BLOCK) : null);
-      if (spike.anomaly || tracking.ETH) await gradedFromEvmAttribution({ chainReading: readings.ETH, spike, attribution, tracking, chainId: 1, newAlerts });
+    spike = projectSpike("ETH", spike);
+    if (mode !== "gas" && (spike.anomaly || forceAttr || tracking.ETH)) {
+      const t0 = Date.now();
+      attribution = await attributeEvm(ETH_RPCS, readings.ETH.explorerAddr, Number(process.env.ATTRIBUTION_BLOCKS || 6), 1, process.env.REPLAY_ETH_BLOCK ? Number(process.env.REPLAY_ETH_BLOCK) : null, { lite });
+      if (spike.anomaly || tracking.ETH) await gradedFromEvmAttribution({ chainReading: readings.ETH, spike, attribution, tracking, chainId: 1, newAlerts, rpcs: ETH_RPCS });
       if (!spike.anomaly && tracking.ETH && Date.now() - (tracking.ETH.lastAnomalyAt || 0) > GR.TRACK_GRACE_MS) delete tracking.ETH;
+      if (lite) console.log("[gas-watch] ETH projects " + (Date.now() - t0) + "ms");
     }
-    history.ETH.push({ t: isoNow(), gas: readings.ETH.gas, metrics: readings.ETH.metrics });
+    if (mode !== "projects") history.ETH.push({ t: isoNow(), gas: readings.ETH.gas, metrics: readings.ETH.metrics });
     readings.ETH.spike = spike;
     readings.ETH.attribution = attribution;
   }
 
-  if (readings.XLAYER) {
-    const util = readings.XLAYER.metrics.utilization ?? 0;
-    const histUtil = history.XLAYER.map((h) => h.metrics?.utilization).filter((x) => x != null);
-    const histGas = history.XLAYER.map((h) => h.gas);
-    const gasSpike = detectSpike(readings.XLAYER.gas, histGas, { minAbs: 0.05, ratio: 3, absDelta: 0.05, minSamples: 4 });
-    let utilAnomaly = false;
-    let utilReason = "";
-    if (histUtil.length >= 4) {
-      const medU = median(histUtil);
-      if (util >= 0.35 && util >= medU * 2.5) {
-        utilAnomaly = true;
-        utilReason = "区块利用率异动（基线 " + fmtNum(medU) + " → 当前 " + fmtNum(util) + "）";
-      } else if (util >= 0.6) {
-        utilAnomaly = true;
-        utilReason = "区块利用率偏高 " + fmtNum(util) + "（X Layer 平时通常很低）";
-      }
-    }
-    const spike = {
-      anomaly: gasSpike.anomaly || utilAnomaly,
-      reason: [gasSpike.anomaly ? gasSpike.reason : null, utilAnomaly ? utilReason : null].filter(Boolean).join("；") || gasSpike.reason,
-      baseline: gasSpike.baseline,
-      baselineUtil: histUtil.length ? median(histUtil) : null,
-    };
+  async function processXlayer() {
+    if (!readings.XLAYER) return;
+    const hist = history.XLAYER.map((h) => h.gas);
+    let spike = detectSpike(readings.XLAYER.gas ?? 0, hist, { minAbs: 0.05, ratio: 3, absDelta: 0.05, minSamples: 4 });
+    spike = applyUtilSpike(spike, readings.XLAYER, history.XLAYER, { utilHigh: 0.85, utilRatio: 2.5, utilMin: 0.6 });
     let attribution = null;
-    if (spike.anomaly || forceAttr || tracking.XLAYER) {
-      attribution = await attributeEvm(XLAYER_RPCS, readings.XLAYER.explorerAddr, Number(process.env.ATTRIBUTION_BLOCKS_XLAYER || 30), 196, process.env.REPLAY_XLAYER_BLOCK ? Number(process.env.REPLAY_XLAYER_BLOCK) : null);
-      if (spike.anomaly || tracking.XLAYER) await gradedFromEvmAttribution({ chainReading: readings.XLAYER, spike, attribution, tracking, chainId: 196, newAlerts });
+    spike = projectSpike("XLAYER", spike);
+    if (mode !== "gas" && (spike.anomaly || forceAttr || tracking.XLAYER)) {
+      const t0 = Date.now();
+      attribution = await attributeEvm(XLAYER_RPCS, readings.XLAYER.explorerAddr, Number(process.env.ATTRIBUTION_BLOCKS_XLAYER || 30), 196, process.env.REPLAY_XLAYER_BLOCK ? Number(process.env.REPLAY_XLAYER_BLOCK) : null, { lite });
+      if (spike.anomaly || tracking.XLAYER) await gradedFromEvmAttribution({ chainReading: readings.XLAYER, spike, attribution, tracking, chainId: 196, newAlerts, rpcs: XLAYER_RPCS });
       if (!spike.anomaly && tracking.XLAYER && Date.now() - (tracking.XLAYER.lastAnomalyAt || 0) > GR.TRACK_GRACE_MS) delete tracking.XLAYER;
+      if (lite) console.log("[gas-watch] XLAYER projects " + (Date.now() - t0) + "ms");
     }
-    history.XLAYER.push({ t: isoNow(), gas: readings.XLAYER.gas, metrics: readings.XLAYER.metrics });
+    if (mode !== "projects") history.XLAYER.push({ t: isoNow(), gas: readings.XLAYER.gas, metrics: readings.XLAYER.metrics });
     readings.XLAYER.spike = spike;
     readings.XLAYER.attribution = attribution;
   }
 
-
-  if (readings.BASE) {
+  async function processBase() {
+    if (!readings.BASE) return;
     const hist = history.BASE.map((h) => h.gas);
-    const spike = detectSpike(readings.BASE.gas, hist, { minAbs: 0.01, ratio: 2.5, absDelta: 0.02, minSamples: 4 });
-    if (readings.BASE.metrics.utilization != null && readings.BASE.metrics.utilization >= 0.8) {
-      const utilHist = history.BASE.map((h) => h.metrics?.utilization).filter((x) => x != null);
-      if (utilHist.length >= 4 && readings.BASE.metrics.utilization > median(utilHist) + 0.25) {
-        spike.anomaly = true;
-        spike.reason = (spike.reason && spike.reason !== "未触发阈值" ? spike.reason + "；" : "") + "区块利用率飙高";
-      }
-    }
+    let spike = detectSpike(readings.BASE.gas, hist, { minAbs: 0.01, ratio: 2.5, absDelta: 0.02, minSamples: 4 });
+    spike = applyUtilSpike(spike, readings.BASE, history.BASE);
     let attribution = null;
-    if (spike.anomaly || forceAttr || tracking.BASE) {
-      attribution = await attributeEvm(BASE_RPCS, readings.BASE.explorerAddr, Number(process.env.ATTRIBUTION_BLOCKS_BASE || 15), 8453, process.env.REPLAY_BASE_BLOCK ? Number(process.env.REPLAY_BASE_BLOCK) : null);
-      if (spike.anomaly || tracking.BASE) await gradedFromEvmAttribution({ chainReading: readings.BASE, spike, attribution, tracking, chainId: 8453, newAlerts });
+    spike = projectSpike("BASE", spike);
+    if (mode !== "gas" && (spike.anomaly || forceAttr || tracking.BASE)) {
+      const t0 = Date.now();
+      attribution = await attributeEvm(BASE_RPCS, readings.BASE.explorerAddr, Number(process.env.ATTRIBUTION_BLOCKS_BASE || 15), 8453, process.env.REPLAY_BASE_BLOCK ? Number(process.env.REPLAY_BASE_BLOCK) : null, { lite });
+      if (spike.anomaly || tracking.BASE) await gradedFromEvmAttribution({ chainReading: readings.BASE, spike, attribution, tracking, chainId: 8453, newAlerts, rpcs: BASE_RPCS });
       if (!spike.anomaly && tracking.BASE && Date.now() - (tracking.BASE.lastAnomalyAt || 0) > GR.TRACK_GRACE_MS) delete tracking.BASE;
+      if (lite) console.log("[gas-watch] BASE projects " + (Date.now() - t0) + "ms");
     }
-    history.BASE.push({ t: isoNow(), gas: readings.BASE.gas, metrics: readings.BASE.metrics });
+    if (mode !== "projects") history.BASE.push({ t: isoNow(), gas: readings.BASE.gas, metrics: readings.BASE.metrics });
     readings.BASE.spike = spike;
     readings.BASE.attribution = attribution;
   }
 
-  if (readings.BSC) {
-    // BSC baseFee is 0 and gasPrice usually sits near 0.05 gwei; utilization is the main congestion signal.
+  async function processBsc() {
+    if (!readings.BSC) return;
     const hist = history.BSC.map((h) => h.gas);
-    const spike = detectSpike(readings.BSC.gas, hist, { minAbs: 0.2, ratio: 3, absDelta: 0.15, minSamples: 4 });
-    const util = readings.BSC.metrics.utilization;
-    if (util != null) {
-      const utilHist = history.BSC.map((h) => h.metrics?.utilization).filter((x) => x != null);
-      let ur = null;
-      if (utilHist.length >= 4 && util >= 0.6 && util >= median(utilHist) * 2.5) ur = "区块利用率异动（基线 " + median(utilHist).toFixed(3) + " → 当前 " + util.toFixed(3) + "）";
-      else if (util >= 0.85) ur = "区块利用率偏高 " + util.toFixed(3);
-      if (ur) {
-        spike.anomaly = true;
-        spike.reason = (spike.reason && spike.reason !== "未触发阈值" && !spike.reason.includes("样本不足") ? spike.reason + "；" : "") + ur;
-      }
-    }
+    let spike = detectSpike(readings.BSC.gas ?? 0, hist, { minAbs: 0.05, ratio: 2.5, absDelta: 0.05, minSamples: 4 });
+    spike = applyUtilSpike(spike, readings.BSC, history.BSC, { utilHigh: 0.85, utilRatio: 2.5, utilMin: 0.6 });
     let attribution = null;
-    if (spike.anomaly || forceAttr || tracking.BSC) {
-      attribution = await attributeEvm(BSC_RPCS, readings.BSC.explorerAddr, Number(process.env.ATTRIBUTION_BLOCKS_BSC || 100), 56, process.env.REPLAY_BSC_BLOCK ? Number(process.env.REPLAY_BSC_BLOCK) : null);
-      if (spike.anomaly || tracking.BSC) await gradedFromEvmAttribution({ chainReading: readings.BSC, spike, attribution, tracking, chainId: 56, newAlerts });
+    spike = projectSpike("BSC", spike);
+    if (mode !== "gas" && (spike.anomaly || forceAttr || tracking.BSC)) {
+      const t0 = Date.now();
+      attribution = await attributeEvm(BSC_RPCS, readings.BSC.explorerAddr, Number(process.env.ATTRIBUTION_BLOCKS_BSC || 100), 56, process.env.REPLAY_BSC_BLOCK ? Number(process.env.REPLAY_BSC_BLOCK) : null, { lite });
+      if (spike.anomaly || tracking.BSC) await gradedFromEvmAttribution({ chainReading: readings.BSC, spike, attribution, tracking, chainId: 56, newAlerts, rpcs: BSC_RPCS });
       if (!spike.anomaly && tracking.BSC && Date.now() - (tracking.BSC.lastAnomalyAt || 0) > GR.TRACK_GRACE_MS) delete tracking.BSC;
+      if (lite) console.log("[gas-watch] BSC projects " + (Date.now() - t0) + "ms");
     }
-    history.BSC.push({ t: isoNow(), gas: readings.BSC.gas, metrics: readings.BSC.metrics });
+    if (mode !== "projects") history.BSC.push({ t: isoNow(), gas: readings.BSC.gas, metrics: readings.BSC.metrics });
     readings.BSC.spike = spike;
     readings.BSC.attribution = attribution;
   }
 
-  if (readings.SOL) {
+  async function processSol() {
+    if (!readings.SOL) return;
     const hist = history.SOL.map((h) => h.gas).filter((x) => x != null);
-    const spike = detectSpike(readings.SOL.gas ?? 0, hist, { minAbs: 20000, ratio: 3, absDelta: 50000, minSamples: 4 });
+    let spike = detectSpike(readings.SOL.gas ?? 0, hist, { minAbs: 20000, ratio: 3, absDelta: 50000, minSamples: 4 });
     let attribution = null;
-    if (spike.anomaly || forceAttr || tracking.SOL) {
+    spike = projectSpike("SOL", spike);
+    if (mode !== "gas" && (spike.anomaly || forceAttr || tracking.SOL)) {
+      const t0 = Date.now();
+      // Refresh SOL programs/signers for this projects round
+      try {
+        const live = await SOL.readSolana({ blocks: 4, collectPrograms: true });
+        readings.SOL.programs = live.programs;
+        readings.SOL.gas = live.gas;
+        readings.SOL.metrics = { ...readings.SOL.metrics, ...live.metrics };
+      } catch (e) {
+        console.error("[gas-watch] SOL refresh failed", e && e.message);
+      }
       attribution = SOL.attributeSolana(readings.SOL);
       if (spike.anomaly || tracking.SOL) await gradedFromSol({ chainReading: readings.SOL, spike, attribution, tracking, newAlerts });
       if (!spike.anomaly && tracking.SOL && Date.now() - (tracking.SOL.lastAnomalyAt || 0) > GR.TRACK_GRACE_MS) delete tracking.SOL;
+      if (lite) console.log("[gas-watch] SOL projects " + (Date.now() - t0) + "ms");
     }
-    history.SOL.push({ t: isoNow(), gas: readings.SOL.gas, metrics: readings.SOL.metrics });
+    if (mode !== "projects") history.SOL.push({ t: isoNow(), gas: readings.SOL.gas, metrics: readings.SOL.metrics });
     readings.SOL.spike = spike;
-    readings.SOL.attribution = attribution;
-    delete readings.SOL.programs;
     if (attribution) readings.SOL.attribution = attribution;
+    delete readings.SOL.programs;
+  }
+
+  function applyUtilSpike(spike, reading, histRows, opts = {}) {
+    const utilHigh = opts.utilHigh ?? 0.9;
+    const utilRatio = opts.utilRatio ?? 2.5;
+    const utilMin = opts.utilMin ?? 0.6;
+    const util = reading.metrics && reading.metrics.utilization;
+    if (util == null) return spike;
+    const utilHist = histRows.map((h) => h.metrics?.utilization).filter((x) => x != null);
+    let ur = null;
+    if (utilHist.length >= 4 && util >= utilMin && util >= median(utilHist) * utilRatio) {
+      ur = "区块利用率异动（基线 " + median(utilHist).toFixed(3) + " → 当前 " + util.toFixed(3) + "）";
+    } else if (util >= utilHigh) {
+      ur = "区块利用率偏高 " + util.toFixed(3);
+    }
+    if (!ur) return spike;
+    const out = { ...spike, anomaly: true };
+    out.reason = (spike.reason && spike.reason !== "未触发阈值" && !String(spike.reason).includes("样本不足") ? spike.reason + "；" : "") + ur;
+    return out;
+  }
+
+  // Projects: all chains in parallel. Full mode: also parallel for speed.
+  if (mode === "gas") {
+    await Promise.all([processBtc(), processEth(), processXlayer(), processBase(), processBsc(), processSol()]);
+  } else {
+    const tAll = Date.now();
+    await Promise.all([processBtc(), processEth(), processXlayer(), processBase(), processBsc(), processSol()]);
+    if (mode === "projects") console.log("[gas-watch] all-chain projects wall " + (Date.now() - tAll) + "ms");
   }
 
   for (const k of Object.keys(history)) {
@@ -750,7 +1231,11 @@ async function main() {
     alerts.items = [...newAlerts, ...alerts.items].slice(0, ALERTS_MAX);
   }
   alerts.items = alerts.items.map((a) => a.graded ? a : { ...a, graded: false, title: a.title || "gas异常(旧)" });
-  writeJson(trackingPath, tracking);
+  if (mode !== "gas") {
+    try { await refreshNftSupplies(tracking, alerts); } catch (e) { console.error("[gas-watch] nft supply refresh failed:", e && e.message); }
+    writeJson(trackingPath, tracking);
+    writeJson(alertsPath, alerts);
+  }
 
   const status = {
     updatedAt: isoNow(),
@@ -767,15 +1252,15 @@ async function main() {
     limitations: [
       "不消耗 Grok/AI token；全部用公开 RPC、mempool.space、DexScreener、Sourcify。",
       "gas/手续费异动只启动监测，不直接作为用户报警；达到分级条件才写入 graded 报警。",
-      "NFT / 其他 / BTC：15 分钟窗口唯一参与地址 ≥8 且 ≥前窗×2 → 第1次；之后 ≥第1次时×2 → 第2次。",
+      "NFT / 其他 / BTC：首次归因后 5 次检测内新增唯一地址 ≥20 → 第1次；之后 5 次内再新增 ≥60 → 第2次。",
       "代币：相对异动起点涨≥20% → 第1次；相对第1次报警价再涨≥30% → 第2次；无可靠 DexScreener 价格则标价格未知且不报价格警。",
       "EVM 分类用 ERC165 / decimals；代理尽量看 EIP-1967 implementation。Solana 分不清就归其他。BTC 按铭文/符文聚类。",
       "mint 网站只在链上元数据明确写出时展示，否则写未找到，不编造。",
       "页面打开时每 30 秒检查（浏览器）；Actions 约每 5 分钟作慢速记录。提示音只在分级报警时播报。",
       "X Layer 的 eth_gasPrice 常钉在约 0.02 gwei；异动更多看区块利用率。",
       "BSC baseFee 为 0，gasPrice 常约 0.05 gwei；异动主要看利用率。",
-      "Solana 用优先费 p90；Actions 路径对唯一签名者收集有限，完整参与地址逻辑以页面实时检测为准。",
-      "BTC Actions 路径对唯一地址收集不完整；铭文 tick 能读到时写项目名，否则不编。",
+      "Solana 用优先费 p90；服务端按程序统计唯一签名者并做分级报警（与页面一致）。",
+      "BTC 按铭文/符文簇统计唯一地址并做分级报警（与页面一致）。",
     ],
     chains: readings,
     errors,
@@ -783,13 +1268,54 @@ async function main() {
     lastAlerts: alerts.items.slice(0, 5),
   };
 
-  writeJson(historyPath, history);
-  writeJson(statusPath, status);
-  writeJson(alertsPath, alerts);
-  console.log("[gas-watch] done. newAlerts=" + newAlerts.length + " errors=" + JSON.stringify(errors));
+  if (mode !== "projects") {
+    writeJson(historyPath, history);
+    writeJson(statusPath, status);
+    const spikes = {};
+    const at = Date.now();
+    for (const chain of ["BTC", "ETH", "XLAYER", "BASE", "BSC", "SOL"]) {
+      const sp = readings[chain] && readings[chain].spike;
+      if (!sp) continue;
+      spikes[chain] = { anomaly: !!sp.anomaly, reason: sp.reason, baseline: sp.baseline, at };
+      if (sp.anomaly) {
+        if (!Array.isArray(spikeLog[chain])) spikeLog[chain] = [];
+        spikeLog[chain].push({ at, reason: sp.reason || "" });
+        spikeLog[chain] = spikeLog[chain].slice(-30);
+      }
+    }
+    writeJson(spikeLogPath, spikeLog);
+    const snapReadings = {};
+    for (const chain of Object.keys(readings)) {
+      const copy = { ...readings[chain] };
+      delete copy.attribution;
+      snapReadings[chain] = copy;
+    }
+    writeJson(snapshotPath, { at, atShanghai: nowShanghai(), readings: snapReadings, spikes, errors });
+  } else {
+    writeJson(alertsPath, alerts);
+    const snap = readJson(snapshotPath, {});
+    const cursorAt = snap.at || Date.now();
+    for (const chain of ["BTC", "ETH", "XLAYER", "BASE", "BSC", "SOL"]) {
+      projectCursor[chain] = Math.max(Number(projectCursor[chain] || 0), cursorAt);
+    }
+    writeJson(cursorPath, projectCursor);
+  }
+  if (mode === "full") {
+    writeJson(alertsPath, alerts);
+  }
+  console.log("[gas-watch] done mode=" + mode + " newAlerts=" + newAlerts.length + " errors=" + JSON.stringify(errors));
 }
 
-main().catch((e) => {
-  console.error(e);
-  process.exit(1);
-});
+async function main() {
+  await runOnce();
+}
+
+const isDirect =
+  process.argv[1] &&
+  path.resolve(process.argv[1]) === fileURLToPath(import.meta.url);
+if (isDirect) {
+  main().catch((e) => {
+    console.error(e);
+    process.exit(1);
+  });
+}

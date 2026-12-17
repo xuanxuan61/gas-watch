@@ -163,7 +163,10 @@ export function makeCaller(rpcs, fetchJson) {
   async function call(to, data, block = "latest") {
     try { return await rpc("eth_call", [{ to, data }, block]); } catch { return null; }
   }
-  return { rpc, call };
+  async function getStorageAt(addr, slot, block = "latest") {
+    try { return await rpc("eth_getStorageAt", [addr, slot, block]); } catch { return null; }
+  }
+  return { rpc, call, getStorageAt };
 }
 
 function pad32(n) { return BigInt(n).toString(16).padStart(64, "0"); }
@@ -283,6 +286,27 @@ export function extractSite(meta) {
 }
 
 // ---------- contract identity ----------
+export const EIP1967_IMPL_SLOT = "0x360894a13ba1a3210667c828492db98dca3e2076cc3735a920a3ca505d382bbc";
+
+function urlFromText(text) {
+  if (!text || typeof text !== "string") return null;
+  const m = text.match(/https?:\/\/[^\s)\]"'<>]+/i);
+  if (!m) return null;
+  return siteFromValue(m[0].replace(/[.,;]+$/, ""));
+}
+
+function siteFromMetadataUri(uri) {
+  if (!uri || typeof uri !== "string") return null;
+  if (!/^https?:\/\//i.test(uri)) return null;
+  try {
+    const u = new URL(uri);
+    if (BAD_HOSTS.test(u.hostname)) return null;
+    let host = u.hostname.replace(/^(api|metadata|meta|static|cdn|img|images)\./i, "");
+    if (!host || BAD_HOSTS.test(host)) return null;
+    return siteFromValue("https://" + host + "/");
+  } catch { return null; }
+}
+
 export async function identifyContract(caller, addr, opts = {}) {
   const { call } = caller;
   const fetchText = opts.fetchText;
@@ -291,7 +315,7 @@ export async function identifyContract(caller, addr, opts = {}) {
     address: addr,
     name: null, symbol: null, standard: null,
     totalSupply: null, maxSupply: null, decimals: null,
-    via: null, tokenContract: null,
+    via: null, tokenContract: null, implementation: null,
     metadataSources: [], website: null, websiteField: null, twitter: null, description: null,
   };
   if (!addr || addr === "CREATE") return out;
@@ -299,7 +323,42 @@ export async function identifyContract(caller, addr, opts = {}) {
   if (infra) out.infra = infra;
 
   let target = addr;
+  // Resolve implementation:
+  // - EIP-1967: record impl but KEEP calling the proxy (storage lives there).
+  // - EIP-1167 / clones: switch target to embedded implementation.
+  try {
+    let impl = null;
+    if (typeof caller.getStorageAt === "function") {
+      const raw = await caller.getStorageAt(addr, EIP1967_IMPL_SLOT);
+      impl = decodeAddress(raw || "");
+      if (impl && impl !== addr.toLowerCase() && impl !== "0x0000000000000000000000000000000000000000") {
+        out.implementation = impl;
+        out.via = (out.via ? out.via + "+" : "") + "eip1967";
+        // do not retarget: transparent/UUPS proxies must be called on the proxy address
+      }
+    }
+    if (!out.implementation && typeof caller.rpc === "function") {
+      const code = await caller.rpc("eth_getCode", [addr, "latest"]);
+      const hex = (code || "").toLowerCase().replace(/^0x/, "");
+      let m = /363d3d373d3d3d363d73([0-9a-f]{40})5af43d82803e903d91602b57fd5bf3/.exec(hex);
+      if (!m) m = /3d3d3d3d363d3d37363d73([0-9a-f]{40})5af43d3d93803e602a57fd5bf3/.exec(hex);
+      if (!m) m = /3673([0-9a-f]{40})5af43d82803e903d91602b57fd5bf3/.exec(hex);
+      if (!m) m = /363d3d373d3d3d363d73([0-9a-f]{40})5af43d/.exec(hex);
+      if (m) {
+        impl = ("0x" + m[1]).toLowerCase();
+        if (impl !== addr.toLowerCase()) {
+          out.implementation = impl;
+          out.via = (out.via ? out.via + "+" : "") + "eip1167";
+        }
+      }
+    }
+  } catch {}
+
+  // Prefer the proxy/clone name when present (EIP-1167 clones often have the project name).
   let [nameR, symR] = await Promise.all([call(addr, SEL.name), call(addr, SEL.symbol)]);
+  if (!decodeString(nameR) && !decodeString(symR) && target !== addr) {
+    [nameR, symR] = await Promise.all([call(target, SEL.name), call(target, SEL.symbol)]);
+  }
   let name = decodeString(nameR), symbol = decodeString(symR);
   if (!name && !symbol) {
     // maybe a minter contract pointing at its token
@@ -361,8 +420,23 @@ export async function identifyContract(caller, addr, opts = {}) {
     if (!out.name && typeof meta.name === "string") out.name = meta.name;
     const site = extractSite(meta);
     if (site && !out.website) { out.website = site.url; out.websiteField = src + "." + site.field; }
+    if (!out.website && typeof meta.description === "string") {
+      const fromDesc = urlFromText(meta.description);
+      if (fromDesc) { out.website = fromDesc; out.websiteField = src + ".description_url"; }
+    }
     const tw = twitterOf(meta);
     if (tw && !out.twitter) out.twitter = tw;
+  }
+  // Derive site from metadata URI host when no explicit website field (Objekt / api.cosmo.fans).
+  if (!out.website) {
+    for (const ms of out.metadataSources) {
+      const s = siteFromMetadataUri(ms && ms.uri);
+      if (s) { out.website = s; out.websiteField = (ms.source || "metadata") + ".uri_host"; break; }
+    }
+  }
+  if (!out.website && out.description) {
+    const fromDesc2 = urlFromText(out.description);
+    if (fromDesc2) { out.website = fromDesc2; out.websiteField = "description_url"; }
   }
 
   // verified source on Sourcify (free, public): look for an explicit website declaration only
@@ -381,15 +455,60 @@ export async function identifyContract(caller, addr, opts = {}) {
   return out;
 }
 
+function wanSuffix(v) {
+  return v >= 10000n && v % 10000n === 0n && v < 100000000n ? "（" + (v / 10000n).toString() + "W）" : "";
+}
+
+function toBigOrNull(x) {
+  if (x == null || x === "") return null;
+  try { const v = BigInt(x); return v >= 0n ? v : null; } catch { return null; }
+}
+
+/** minted/max as percent, up to 2 decimals; adds decimals (max 6) so a non-zero mint is not shown as 0%. */
+export function nftProgressPct(minted, max) {
+  const m = toBigOrNull(minted), t = toBigOrNull(max);
+  if (m == null || t == null || t === 0n) return null;
+  for (let d = 2; d <= 6; d++) {
+    const scale = 10n ** BigInt(d);
+    let q = (m * 100n * scale) / t;
+    const rem = (m * 100n * scale) % t;
+    if (rem * 2n >= t) q += 1n;
+    if (q === 0n && m > 0n && d < 6) continue;
+    let s = q.toString().padStart(d + 1, "0");
+    let intp = s.slice(0, s.length - d), frac = s.slice(s.length - d).replace(/0+$/, "");
+    return frac ? intp + "." + frac : intp;
+  }
+  return null;
+}
+
+/**
+ * NFT supply line: total (cap) and minted progress together.
+ * max = maxSupply (cap), minted = totalSupply() (ERC-721/1155 current minted count).
+ */
+export function formatNftSupply(max, minted) {
+  const t = toBigOrNull(max), m = toBigOrNull(minted);
+  const totalTxt = t != null && t > 0n ? "总量 " + t.toString() : "总量未知";
+  const mintTxt = m != null ? "已铸造 " + m.toString() : "已铸造未知";
+  let out = totalTxt + " · " + mintTxt;
+  if (t != null && t > 0n && m != null) {
+    const pct = nftProgressPct(m, t);
+    if (pct != null) out += " · 进度 " + pct + "%";
+  }
+  return out;
+}
+
 export function formatSupply(id) {
   if (!id) return null;
   if (id.standard === "ERC-20") return null; // ERC-20 总量不作为 mint 总量展示
+  if (id.standard === "ERC-721" || id.standard === "ERC-1155") {
+    if (!id.maxSupply && !id.totalSupply) return null;
+    return formatNftSupply(id.maxSupply, id.totalSupply);
+  }
   const n = id.maxSupply || id.totalSupply;
   if (!n) return null;
   const v = BigInt(n);
   const label = id.maxSupply ? "总量 " : "已铸造/当前供应 ";
-  if (v >= 10000n && v % 10000n === 0n && v < 100000000n) return label + v.toString() + "（" + (v / 10000n).toString() + "W）";
-  return label + v.toString();
+  return label + v.toString() + wanSuffix(v);
 }
 
 // ---------- block scan ----------
@@ -407,22 +526,74 @@ function mintCollectionsFromLogs(logs) {
   return found;
 }
 
+function topicAddress(topic) {
+  if (!topic || topic.length < 66) return null;
+  const a = ("0x" + topic.slice(26)).toLowerCase();
+  if (/^0x0{40}$/.test(a)) return null;
+  return a;
+}
+
+function ensureColl(collections, addr, sampleTx) {
+  return collections.get(addr) || {
+    address: addr, gasUsed: 0, txCount: 0, minted: 0,
+    callers: new Map(), selectors: new Map(), senders: new Set(),
+    blocks: new Set(), sampleTx,
+  };
+}
+
+function ensureTarget(targets, to, sampleTx) {
+  return targets.get(to) || {
+    address: to, gasUsed: 0, txCount: 0, selectors: new Map(),
+    senders: new Set(), sampleTx,
+  };
+}
+
+function ensureToken(tokenParts, addr, sampleTx) {
+  return tokenParts.get(addr) || {
+    address: addr, gasUsed: 0, txCount: 0, senders: new Set(), sampleTx,
+  };
+}
+
+/** Parallel block scan. Aligns participants with live.js: mint recipients + tx.from; ERC-20 Transfer parties. */
 export async function scanBlocks(caller, { endBlock, count, chainId }) {
   const infra = INFRA[chainId] || {};
-  const collections = new Map(); // collection -> stats
-  const targets = new Map(); // tx.to -> stats
+  const collections = new Map();
+  const targets = new Map();
+  const tokenParts = new Map();
   let scanned = 0;
   let totalGas = 0;
-  for (let i = 0; i < count; i++) {
+  const concurrency = Math.max(1, Math.min(12, Number(process.env.GASWATCH_SCAN_CONCURRENCY || 8)));
+
+  const results = new Array(count);
+  let cursor = 0;
+  async function fetchOne(i) {
     const num = "0x" + (endBlock - i).toString(16);
-    let block, receipts;
     try {
-      block = await caller.rpc("eth_getBlockByNumber", [num, true]);
-      receipts = await caller.rpc("eth_getBlockReceipts", [num]);
-    } catch { continue; }
-    if (!block || !receipts) continue;
+      const [block, receipts] = await Promise.all([
+        caller.rpc("eth_getBlockByNumber", [num, true]),
+        caller.rpc("eth_getBlockReceipts", [num]),
+      ]);
+      if (!block || !receipts) return null;
+      return { i, block, receipts };
+    } catch {
+      return null;
+    }
+  }
+  async function worker() {
+    while (true) {
+      const my = cursor++;
+      if (my >= count) return;
+      results[my] = await fetchOne(my);
+    }
+  }
+  await Promise.all(Array.from({ length: Math.min(concurrency, count) }, () => worker()));
+
+  for (let i = 0; i < count; i++) {
+    const got = results[i];
+    if (!got) continue;
+    const { block, receipts } = got;
     scanned++;
-    const txByHash = new Map(block.transactions.map((t) => [t.hash, t]));
+    const txByHash = new Map((block.transactions || []).map((t) => [t.hash, t]));
     for (const rc of receipts) {
       if (rc.status === "0x0") continue;
       const tx = txByHash.get(rc.transactionHash);
@@ -430,29 +601,56 @@ export async function scanBlocks(caller, { endBlock, count, chainId }) {
       const gas = Number(hexToBig(rc.gasUsed));
       totalGas += gas;
       const sel = tx && tx.input && tx.input.length >= 10 ? tx.input.slice(0, 10).toLowerCase() : null;
-      const tstat = targets.get(to) || { address: to, gasUsed: 0, txCount: 0, selectors: new Map(), senders: new Set(), sampleTx: rc.transactionHash };
+      const from = ((rc.from || (tx && tx.from) || "") + "").toLowerCase();
+      const tstat = ensureTarget(targets, to, rc.transactionHash);
       tstat.gasUsed += gas; tstat.txCount++;
       if (sel) tstat.selectors.set(sel, (tstat.selectors.get(sel) || 0) + 1);
-      if (tx) tstat.senders.add(tx.from);
+      if (from) tstat.senders.add(from);
       targets.set(to, tstat);
 
-      const minted = mintCollectionsFromLogs(rc.logs);
-      for (const [coll, n] of minted) {
-        const c = collections.get(coll) || { address: coll, gasUsed: 0, txCount: 0, minted: 0, callers: new Map(), selectors: new Map(), senders: new Set(), blocks: new Set(), sampleTx: rc.transactionHash };
-        c.gasUsed += gas; c.txCount++; c.minted += n;
-        c.callers.set(to, (c.callers.get(to) || 0) + 1);
-        if (sel) c.selectors.set(sel, (c.selectors.get(sel) || 0) + 1);
-        if (tx) c.senders.add(tx.from);
-        c.blocks.add(endBlock - i);
-        collections.set(coll, c);
+      for (const lg of rc.logs || []) {
+        const tp = lg.topics || [];
+        const a = (lg.address || "").toLowerCase();
+        if (!a) continue;
+        if (tp[0] === TRANSFER && tp.length === 4 && tp[1] === ZERO_TOPIC) {
+          const c = ensureColl(collections, a, rc.transactionHash);
+          c.gasUsed += gas; c.txCount++; c.minted += 1;
+          c.callers.set(to, (c.callers.get(to) || 0) + 1);
+          if (sel) c.selectors.set(sel, (c.selectors.get(sel) || 0) + 1);
+          const toAddr = topicAddress(tp[3]);
+          if (toAddr) c.senders.add(toAddr);
+          if (from) c.senders.add(from);
+          c.blocks.add(endBlock - i);
+          collections.set(a, c);
+        } else if ((tp[0] === TRANSFER_SINGLE || tp[0] === TRANSFER_BATCH) && tp.length >= 4 && tp[2] === ZERO_TOPIC) {
+          const c = ensureColl(collections, a, rc.transactionHash);
+          c.gasUsed += gas; c.txCount++; c.minted += 1;
+          c.callers.set(to, (c.callers.get(to) || 0) + 1);
+          if (sel) c.selectors.set(sel, (c.selectors.get(sel) || 0) + 1);
+          const toAddr = topicAddress(tp[3]);
+          if (toAddr) c.senders.add(toAddr);
+          if (from) c.senders.add(from);
+          c.blocks.add(endBlock - i);
+          collections.set(a, c);
+        } else if (tp[0] === TRANSFER && tp.length === 3) {
+          const t20 = ensureToken(tokenParts, a, rc.transactionHash);
+          t20.gasUsed += gas; t20.txCount++;
+          const f20 = topicAddress(tp[1]);
+          const tto = topicAddress(tp[2]);
+          if (f20) t20.senders.add(f20);
+          if (tto) t20.senders.add(tto);
+          if (from) t20.senders.add(from);
+          tokenParts.set(a, t20);
+        }
       }
     }
   }
+
   const topSel = (m) => [...m.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] || null;
   const collList = [...collections.values()].map((c) => ({
     address: c.address, gasUsed: c.gasUsed, txCount: c.txCount, minted: c.minted,
     uniqueSenders: c.senders.size, senders: [...c.senders], blocks: [...c.blocks].sort((a, b) => a - b),
-    calledContracts: [...c.callers.entries()].sort((a, b) => b[1] - a[1]).map(([a, n]) => ({ address: a, txCount: n })),
+    calledContracts: [...c.callers.entries()].sort((a, b) => b[1] - a[1]).map(([addr, n]) => ({ address: addr, txCount: n })),
     topSelector: topSel(c.selectors), sampleTx: c.sampleTx,
     infra: infra[c.address] || null,
   })).sort((a, b) => b.gasUsed - a.gasUsed);
@@ -462,7 +660,12 @@ export async function scanBlocks(caller, { endBlock, count, chainId }) {
     mintSelector: isMintSelector(topSel(t.selectors)),
     infra: infra[t.address] || null, sampleTx: t.sampleTx,
   })).sort((a, b) => b.gasUsed - a.gasUsed);
-  return { scanned, totalGas, collections: collList, targets: targetList };
+  const tokenList = [...tokenParts.values()].map((t) => ({
+    address: t.address, gasUsed: t.gasUsed, txCount: t.txCount,
+    uniqueSenders: t.senders.size, senders: [...t.senders],
+    sampleTx: t.sampleTx, infra: infra[t.address] || null,
+  })).sort((a, b) => b.gasUsed - a.gasUsed);
+  return { scanned, totalGas, collections: collList, targets: targetList, tokenParts: tokenList };
 }
 
 // ---------- BTC ----------
@@ -552,9 +755,14 @@ export function parseRunestone(scriptHex) {
   return { mint, mintId, etch, tags: tags.map(String) };
 }
 
-export async function scanBtcBlocks(fetchText, fetchJson, blocks = 3) {
+export async function scanBtcBlocks(fetchText, fetchJson, blocks = 2) {
   const list = await fetchJson("https://mempool.space/api/v1/blocks");
-  const res = { blocks: [], txCount: 0, totalFees: 0, inscriptions: 0, inscriptionFees: 0, runeStones: 0, runeMints: 0, runeEtchings: 0, runeMintFees: 0, runeFees: 0, runeMintIds: {}, names: {}, pagesFailed: 0 };
+  const res = {
+    blocks: [], txCount: 0, totalFees: 0, inscriptions: 0, inscriptionFees: 0,
+    runeStones: 0, runeMints: 0, runeEtchings: 0, runeMintFees: 0, runeFees: 0,
+    runeMintIds: {}, names: {}, participants: {}, pagesFailed: 0,
+  };
+  const workersN = Math.max(3, Math.min(10, Number(process.env.GASWATCH_BTC_WORKERS || 8)));
   for (const blk of list.slice(0, blocks)) {
     const starts = [];
     for (let s = 0; s < blk.tx_count; s += 25) starts.push(s);
@@ -566,35 +774,57 @@ export async function scanBtcBlocks(fetchText, fetchJson, blocks = 3) {
         let arr = null;
         for (let a = 0; a < 3 && !arr; a++) {
           try { arr = JSON.parse(await fetchText("https://mempool.space/api/block/" + blk.id + "/txs/" + s)); }
-          catch { await new Promise((r) => setTimeout(r, 1200 * (a + 1))); }
+          catch { await new Promise((r) => setTimeout(r, 800 * (a + 1))); }
         }
         if (!arr) { res.pagesFailed++; continue; }
         for (const tx of arr) {
           res.txCount++; res.totalFees += tx.fee || 0;
+          const addrs = {};
+          for (const vin of tx.vin || []) {
+            const a = vin.prevout && vin.prevout.scriptpubkey_address;
+            if (a) addrs[a] = 1;
+          }
           let isIns = false;
+          let insMeta = null;
           for (const vin of tx.vin || []) {
             for (const w of vin.witness || []) {
-              if (w.includes("0063036f7264")) {
+              if (w && w.includes("0063036f7264")) {
                 isIns = true;
-                const nm = inscriptionName(parseInscription(w));
-                if (nm) { const key = nm.kind + ":" + nm.name; res.names[key] = (res.names[key] || 0) + 1; }
+                if (!insMeta) insMeta = parseInscription(w);
               }
             }
           }
-          if (isIns) { res.inscriptions++; res.inscriptionFees += tx.fee || 0; }
+          let isRune = false;
           for (const o of tx.vout || []) {
             const rs = parseRunestone(o.scriptpubkey || "");
             if (rs) {
+              isRune = true;
               res.runeStones++; res.runeFees += tx.fee || 0;
-              if (rs.mint) { res.runeMints++; res.runeMintFees += tx.fee || 0; if (rs.mintId) res.runeMintIds[rs.mintId] = (res.runeMintIds[rs.mintId] || 0) + 1; }
+              if (rs.mint) {
+                res.runeMints++; res.runeMintFees += tx.fee || 0;
+                if (rs.mintId) res.runeMintIds[rs.mintId] = (res.runeMintIds[rs.mintId] || 0) + 1;
+              }
               if (rs.etch) res.runeEtchings++;
               break;
             }
           }
+          if (isIns) {
+            res.inscriptions++; res.inscriptionFees += tx.fee || 0;
+            const nm = inscriptionName(insMeta);
+            const key = nm ? (nm.kind + ":" + nm.name) : "inscription:unknown";
+            res.names[key] = (res.names[key] || 0) + 1;
+            if (!res.participants[key]) res.participants[key] = {};
+            for (const a of Object.keys(addrs)) res.participants[key][a] = 1;
+          } else if (isRune) {
+            const key = "rune:cluster";
+            res.names[key] = (res.names[key] || 0) + 1;
+            if (!res.participants[key]) res.participants[key] = {};
+            for (const a of Object.keys(addrs)) res.participants[key][a] = 1;
+          }
         }
       }
     }
-    await Promise.all([worker(), worker(), worker()]);
+    await Promise.all(Array.from({ length: Math.min(workersN, Math.max(1, starts.length)) }, () => worker()));
     res.blocks.push(stat);
   }
   return res;

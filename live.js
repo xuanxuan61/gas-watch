@@ -261,30 +261,173 @@
     var n = Number(v);
     return Number.isFinite(n) ? n : null;
   }
-  async function isHighTaxToken(chainId, addr) {
-    if (!addr || !/^0x[a-fA-F0-9]{40}$/.test(addr)) return false;
-    if (!(chainId === 1 || chainId === 56 || chainId === 8453)) return false;
-    try {
-      var ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
-      var timer = ctrl ? setTimeout(function () { try { ctrl.abort(); } catch (e) {} }, 4500) : null;
-      var r = await fetch('https://api.gopluslabs.io/api/v1/token_security/' + chainId + '?contract_addresses=' + addr.toLowerCase(), ctrl ? { signal: ctrl.signal } : undefined);
-      if (timer) clearTimeout(timer);
-      if (!r || !r.ok) return false;
-      var j = await r.json();
-      if (!j || Number(j.code) !== 1) return false;
-      var info = (j.result && (j.result[addr.toLowerCase()] || j.result[addr])) || null;
-      if (!info && j.result) {
-        var vals = Object.keys(j.result);
-        if (vals.length === 1) info = j.result[vals[0]];
+  var securityCacheLive = {};
+  function securityCacheFresh(entry) {
+    if (!entry) return false;
+    return Date.now() < (entry.expiresAt || 0);
+  }
+  async function getTokenSecurityLive(chainId, addr, rpcs) {
+    var out = {
+      honeypot: false, honeypotConfirmed: false,
+      highTax: false, taxConfirmed: false,
+      buyTaxPct: null, sellTaxPct: null,
+      unrenounced: false, unrenouncedConfirmed: false,
+      sourcesTried: [], sourceUsed: null, notes: []
+    };
+    if (!addr || !/^0x[a-fA-F0-9]{40}$/.test(addr)) return out;
+    if (!(chainId === 1 || chainId === 56 || chainId === 8453 || chainId === 196)) return out;
+    var key = hpKey(chainId, addr);
+    var cached = securityCacheLive[key];
+    if (securityCacheFresh(cached) && cached.sec) return Object.assign({}, cached.sec);
+    function applyTax(buyPct, sellPct, source) {
+      if (buyPct != null && isFinite(buyPct)) {
+        if (out.buyTaxPct == null || buyPct > out.buyTaxPct) out.buyTaxPct = buyPct;
+        out.taxConfirmed = true;
+        if (out.buyTaxPct > 1.6) out.highTax = true;
       }
-      if (!info) return false;
-      var buy = taxPctNum(info.buy_tax);
-      var sell = taxPctNum(info.sell_tax);
-      // GoPlus buy_tax/sell_tax are ratios 0-1 (1 = 100%). Block only when > 1.6%, i.e. raw > 0.016.
-      if (buy != null && buy > 0.016) return true;
-      if (sell != null && sell > 0.016) return true;
-      return false;
-    } catch (e) { return false; }
+      if (sellPct != null && isFinite(sellPct)) {
+        if (out.sellTaxPct == null || sellPct > out.sellTaxPct) out.sellTaxPct = sellPct;
+        out.taxConfirmed = true;
+        if (out.sellTaxPct > 1.6) out.highTax = true;
+      }
+      if (out.highTax) out.sourceUsed = source;
+      else if (out.taxConfirmed && !out.sourceUsed) out.sourceUsed = source;
+    }
+    function applyHp(isHp, source) {
+      out.honeypotConfirmed = true;
+      if (isHp) { out.honeypot = true; out.sourceUsed = source; }
+      else if (!out.sourceUsed) out.sourceUsed = source;
+    }
+    function withTimeout(ms) {
+      var ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
+      var timer = ctrl ? setTimeout(function () { try { ctrl.abort(); } catch (e) {} }, ms) : null;
+      return { signal: ctrl ? ctrl.signal : undefined, clear: function () { if (timer) clearTimeout(timer); } };
+    }
+    var list = (rpcs && rpcs.length) ? rpcs : [];
+    if (!list.length) {
+      try {
+        var ck = Object.keys(CHAINS || {});
+        for (var ci = 0; ci < ck.length; ci++) {
+          var cc = CHAINS[ck[ci]];
+          if (cc && cc.chainId === chainId && cc.rpcs) { list = cc.rpcs; break; }
+        }
+      } catch (e) {}
+    }
+    for (var oi = 0; oi < list.length; oi++) {
+      try {
+        var rawO = await call([list[oi]], addr, '0x8da5cb5b');
+        if (rawO == null || rawO === '0x') { out.unrenouncedConfirmed = true; out.unrenounced = false; out.notes.push('owner():empty'); break; }
+        if (typeof rawO === 'string' && rawO.length >= 66) {
+          var ow = ('0x' + rawO.slice(-40)).toLowerCase();
+          out.unrenouncedConfirmed = true;
+          out.unrenounced = !isZeroOwner(ow);
+          out.notes.push(out.unrenounced ? ('owner():' + ow) : 'owner():zero');
+          break;
+        }
+      } catch (e) {}
+    }
+    out.sourcesTried.push('goplus');
+    try {
+      var t1 = withTimeout(5000);
+      var r1 = await fetch('https://api.gopluslabs.io/api/v1/token_security/' + chainId + '?contract_addresses=' + addr.toLowerCase(), { cache: 'no-store', signal: t1.signal });
+      t1.clear();
+      var j1 = null;
+      try { j1 = await r1.json(); } catch (e) { j1 = null; }
+      var waits = [1000, 2000, 4000];
+      for (var wi = 0; wi < waits.length; wi++) {
+        if (!(j1 && Number(j1.code) === 4029)) break;
+        out.notes.push('goplus:4029_retry_' + waits[wi]);
+        await new Promise(function (res) { setTimeout(res, waits[wi]); });
+        var t1b = withTimeout(6000);
+        r1 = await fetch('https://api.gopluslabs.io/api/v1/token_security/' + chainId + '?contract_addresses=' + addr.toLowerCase(), { cache: 'no-store', signal: t1b.signal });
+        t1b.clear();
+        try { j1 = await r1.json(); } catch (e) { j1 = null; }
+      }
+      if (j1 && Number(j1.code) === 1) {
+        var info = (j1.result && (j1.result[addr.toLowerCase()] || j1.result[addr])) || null;
+        if (!info && j1.result) {
+          var vals = Object.keys(j1.result);
+          if (vals.length === 1) info = j1.result[vals[0]];
+        }
+        if (info) {
+          var buy = taxPctNum(info.buy_tax);
+          var sell = taxPctNum(info.sell_tax);
+          if (buy != null || sell != null) applyTax(buy != null ? buy * 100 : null, sell != null ? sell * 100 : null, 'goplus');
+          var sellR = taxPctNum(info.sell_tax);
+          var cannotSell = String(info.cannot_sell_all) === '1';
+          applyHp(String(info.is_honeypot) === '1' || cannotSell || (sellR != null && sellR >= 0.99), 'goplus');
+          if (!out.unrenouncedConfirmed && Object.prototype.hasOwnProperty.call(info, 'owner_address')) {
+            var owner = String(info.owner_address || '').toLowerCase();
+            out.unrenouncedConfirmed = true;
+            out.unrenounced = !isZeroOwner(owner);
+          }
+        } else out.notes.push('goplus:empty');
+      } else if (j1) out.notes.push('goplus:code_' + j1.code);
+    } catch (e) { out.notes.push('goplus:err'); }
+    {
+      out.sourcesTried.push('honeypot.is');
+      try {
+        var t2 = withTimeout(7000);
+        var r2 = await fetch('https://api.honeypot.is/v2/IsHoneypot?address=' + addr.toLowerCase() + '&chainID=' + chainId, { cache: 'no-store', signal: t2.signal });
+        t2.clear();
+        if (r2.ok) {
+          var j2 = await r2.json();
+          var sim = (j2 && j2.simulationResult) || {};
+          var buy3 = taxPctNum(sim.buyTax);
+          var sell3 = taxPctNum(sim.sellTax);
+          if (buy3 != null || sell3 != null) applyTax(buy3, sell3, 'honeypot.is');
+          var hpRes = j2 && j2.honeypotResult;
+          var risk = j2 && j2.summary && j2.summary.risk;
+          if (hpRes && typeof hpRes.isHoneypot === 'boolean') {
+            applyHp(hpRes.isHoneypot || risk === 'honeypot' || (sell3 != null && sell3 >= 99), 'honeypot.is');
+          } else if (risk === 'honeypot' || (sell3 != null && sell3 >= 99)) {
+            applyHp(true, 'honeypot.is');
+          }
+        } else out.notes.push('honeypot.is:http_' + r2.status);
+      } catch (e) { out.notes.push('honeypot.is:err'); }
+    }
+    if (list.length) {
+      out.sourcesTried.push('onchain-tax');
+      var sels = [
+        { sel: '0x4f7041a5', side: 'buy' }, { sel: '0xcc1776d3', side: 'sell' },
+        { sel: '0x47062402', side: 'buy' }, { sel: '0x2b14ca56', side: 'sell' },
+        { sel: '0xd85ba063', side: 'buy' }, { sel: '0x6a486a8e', side: 'sell' },
+        { sel: '0x252d723a', side: 'buy' }, { sel: '0xb0bc85de', side: 'sell' }
+      ];
+      function decodeTax(raw) {
+        if (!raw || raw === '0x' || raw.length < 3) return null;
+        try {
+          var v = BigInt(raw);
+          if (v < 0n) return null;
+          if (v <= 100n) return Number(v);
+          if (v <= 10000n) return Number(v) / 100;
+          if (v <= 10n ** 20n) return Number(v) / 1e16;
+          return null;
+        } catch (e) { return null; }
+      }
+      var buyPct = null, sellPct = null;
+      for (var si = 0; si < sels.length; si++) {
+        try {
+          var rawT = await call([list[0]], addr, sels[si].sel);
+          var pct = decodeTax(rawT);
+          if (pct == null || pct < 0 || pct > 100) continue;
+          if (sels[si].side === 'buy' && buyPct == null) buyPct = pct;
+          if (sels[si].side === 'sell' && sellPct == null) sellPct = pct;
+        } catch (e) {}
+      }
+      if (buyPct != null || sellPct != null) applyTax(buyPct, sellPct, 'onchain-tax');
+      else out.notes.push('onchain-tax:no_view');
+    }
+    var ttl = (out.honeypot || out.highTax || out.unrenounced) ? (30 * 24 * 3600 * 1000)
+      : (out.taxConfirmed && out.honeypotConfirmed) ? (6 * 3600 * 1000) : (5 * 60 * 1000);
+    securityCacheLive[key] = { sec: Object.assign({}, out), expiresAt: Date.now() + ttl };
+    if (out.honeypotConfirmed) rememberHoneypot(chainId, addr, out.honeypot, out.sourceUsed || 'multi', ttl);
+    if (out.unrenouncedConfirmed) rememberUnrenounced(chainId, addr, out.unrenounced, 'multi', ttl);
+    return out;
+  }
+  async function isHighTaxToken(chainId, addr, rpcs) {
+    var sec = await getTokenSecurityLive(chainId, addr, rpcs);
+    return !!sec.highTax;
   }
   async function isUnrenouncedToken(chainId, addr, rpcs) {
     if (!addr || !/^0x[a-fA-F0-9]{40}$/.test(addr)) return false;
@@ -354,10 +497,12 @@
     return false;
   }
   async function isBlockedToken(chainId, addr, rpcs) {
-    if (await isHoneypotToken(chainId, addr)) return { blocked: true, reason: 'honeypot' };
-    if (await isUnrenouncedToken(chainId, addr, rpcs)) return { blocked: true, reason: 'unrenounced' };
-    if (await isHighTaxToken(chainId, addr)) return { blocked: true, reason: 'high_tax' };
-    return { blocked: false, reason: null };
+    var sec = await getTokenSecurityLive(chainId, addr, rpcs);
+    if (sec.honeypot) return { blocked: true, reason: 'honeypot', security: sec };
+    if (sec.unrenouncedConfirmed && sec.unrenounced) return { blocked: true, reason: 'unrenounced', security: sec };
+    if (sec.highTax) return { blocked: true, reason: 'high_tax', security: sec };
+    if (!sec.taxConfirmed || !sec.honeypotConfirmed) return { blocked: true, reason: 'security_unconfirmed', security: sec };
+    return { blocked: false, reason: null, security: sec };
   }
   function cachedBlocked(chainId, addr) {
     return cachedHoneypot(chainId, addr) || cachedUnrenounced(chainId, addr);
@@ -690,10 +835,29 @@
           if ((n3 || s3) && !name && !sym) { name = n3; sym = s3; }
           var is721i = await supports(rpcs, impl, '80ac58cd');
           var is1155i = await supports(rpcs, impl, 'd9b67a26');
-          if (is721i || is1155i) target = impl;
+          if (is721i || is1155i) { out.implementation = impl; /* keep target=proxy for storage */ }
         }
       }
     } catch (e) {}
+    if (!out.implementation) {
+      try {
+        var code = await rpc(rpcs, 'eth_getCode', [addr, 'latest']);
+        var hex = String(code || '').toLowerCase().replace(/^0x/, '');
+        var mm = /363d3d373d3d3d363d73([0-9a-f]{40})5af43d82803e903d91602b57fd5bf3/.exec(hex);
+        if (!mm) mm = /3d3d3d3d363d3d37363d73([0-9a-f]{40})5af43d3d93803e602a57fd5bf3/.exec(hex);
+        if (!mm) mm = /3673([0-9a-f]{40})5af43d82803e903d91602b57fd5bf3/.exec(hex);
+        if (mm) {
+          var impl2 = ('0x' + mm[1]).toLowerCase();
+          if (impl2 !== addr) {
+            out.implementation = impl2;
+            if (!name && !sym) {
+              var n4 = decodeString(await call(rpcs, impl2, '0x06fdde03')); var s4 = decodeString(await call(rpcs, impl2, '0x95d89b41'));
+              if (n4 || s4) { name = n4; sym = s4; }
+            }
+          }
+        }
+      } catch (e) {}
+    }
     out.name = name; out.symbol = sym;
     var is721 = await supports(rpcs, target, '80ac58cd');
     var is1155 = await supports(rpcs, target, 'd9b67a26');
@@ -719,10 +883,37 @@
       if (!m) continue;
       if (!out.description && typeof m.description === 'string') out.description = m.description;
       var s = siteOf(m); if (s && !out.website) out.website = s;
+      if (!out.website && typeof m.description === 'string') {
+        var dm = m.description.match(/https?:\/\/[^\s)\]"'<>]+/i);
+        if (dm) {
+          try {
+            var du = dm[0].replace(/[.,;]+$/, '');
+            if (!BAD_HOST.test(new URL(du).hostname)) out.website = du;
+          } catch (e) {}
+        }
+      }
       var tw = twitterOf(m); if (tw && !out.twitter) out.twitter = tw;
+    }
+    if (!out.website) {
+      for (var ui = 0; ui < uris.length; ui++) {
+        var uri = uris[ui];
+        if (!uri || !/^https?:\/\//i.test(uri)) continue;
+        try {
+          var uh = new URL(uri).hostname.replace(/^(api|metadata|meta|static|cdn|img|images)\./i, '');
+          if (uh && !BAD_HOST.test(uh)) { out.website = 'https://' + uh + '/'; break; }
+        } catch (e) {}
+      }
     }
     identifyCache[key] = out;
     return out;
+  }
+  function nftMintability(maxSupply, mintedSupply) {
+    var max = null, minted = null;
+    try { if (maxSupply != null && maxSupply !== '') max = BigInt(maxSupply); } catch (e) { max = null; }
+    try { if (mintedSupply != null && mintedSupply !== '') minted = BigInt(mintedSupply); } catch (e) { minted = null; }
+    if (max == null || max <= 0n || minted == null || minted < 0n) return 'unknown';
+    if (minted >= max) return 'full';
+    return 'mintable';
   }
   function nftProgressPct(minted, max) {
     var m, t;
@@ -768,36 +959,42 @@
     return t;
   }
 
-  async function fetchTokenPriceUsd(chainId, tokenAddr) {
-    if (!tokenAddr) return null;
+  var MIN_LIQUIDITY_USD = 5000;
+  var MIN_SANE_PRICE_USD = 1e-12;
+  var MAX_SANE_MOVE_PCT = 1000;
+  async function fetchTokenMarket(chainId, tokenAddr) {
+    if (!tokenAddr) return { price: null, liquidityUsd: null };
     var chainMap = { 1: 'ethereum', 56: 'bsc', 8453: 'base', 196: 'xlayer' };
     try {
       var r = await fetch('https://api.dexscreener.com/latest/dex/tokens/' + tokenAddr, { cache: 'no-store' });
-      if (!r.ok) return null;
+      if (!r.ok) return { price: null, liquidityUsd: null };
       var j = await r.json();
       var pairs = j.pairs || [];
-      if (!pairs.length) return null;
+      if (!pairs.length) return { price: null, liquidityUsd: null };
       var want = chainMap[chainId];
-      var best = null, bestLiq = -1;
-      for (var i = 0; i < pairs.length; i++) {
-        var p = pairs[i];
-        if (want && p.chainId && String(p.chainId).toLowerCase() !== want && p.chainId !== String(chainId)) continue;
-        var liq = p.liquidity && p.liquidity.usd != null ? Number(p.liquidity.usd) : 0;
-        var price = p.priceUsd != null ? Number(p.priceUsd) : NaN;
-        if (!isFinite(price) || price <= 0) continue;
-        if (liq >= bestLiq) { bestLiq = liq; best = price; }
-      }
-      if (best == null) {
-        for (var j2 = 0; j2 < pairs.length; j2++) {
-          var p2 = pairs[j2];
-          var liq2 = p2.liquidity && p2.liquidity.usd != null ? Number(p2.liquidity.usd) : 0;
-          var price2 = p2.priceUsd != null ? Number(p2.priceUsd) : NaN;
-          if (!isFinite(price2) || price2 <= 0) continue;
-          if (liq2 >= bestLiq) { bestLiq = liq2; best = price2; }
+      var bestPrice = null, bestLiq = -1, bestLiqKnown = null;
+      for (var pass = 0; pass < 2; pass++) {
+        for (var i = 0; i < pairs.length; i++) {
+          var p = pairs[i];
+          if (pass === 0 && want && p.chainId && String(p.chainId).toLowerCase() !== want && p.chainId !== String(chainId)) continue;
+          var liq = p.liquidity && p.liquidity.usd != null ? Number(p.liquidity.usd) : null;
+          var price = p.priceUsd != null ? Number(p.priceUsd) : NaN;
+          if (!isFinite(price) || price <= 0) continue;
+          var liqRank = liq != null && isFinite(liq) ? liq : -1;
+          if (liqRank >= bestLiq) {
+            bestLiq = liqRank;
+            bestPrice = price;
+            bestLiqKnown = liq != null && isFinite(liq) ? liq : null;
+          }
         }
+        if (bestPrice != null) break;
       }
-      return best;
-    } catch (e) { return null; }
+      return { price: bestPrice, liquidityUsd: bestLiqKnown };
+    } catch (e) { return { price: null, liquidityUsd: null }; }
+  }
+  async function fetchTokenPriceUsd(chainId, tokenAddr) {
+    var m = await fetchTokenMarket(chainId, tokenAddr);
+    return m.price;
   }
 
   async function scanEvmActivity(k) {
@@ -961,32 +1158,69 @@
     return out;
   }
 
-  function evalTokenAlerts(proj, price) {
+  function evalTokenAlerts(proj, market) {
     var out = [];
+    var price = null, liquidityUsd = null;
+    if (market != null && typeof market === 'object') {
+      price = market.price != null ? Number(market.price) : null;
+      liquidityUsd = market.liquidityUsd != null && isFinite(Number(market.liquidityUsd)) ? Number(market.liquidityUsd) : null;
+    } else if (typeof market === 'number') {
+      price = market;
+    }
     if (price == null || !(price > 0)) {
       proj.priceUnknown = true;
       proj.priceNow = null;
-      if (!proj.priceBootstrapped) proj.priceBootstrapped = true; // first sight without price still counts as bootstrap
+      proj.liquidityUsd = liquidityUsd;
+      if (!proj.priceBootstrapped) proj.priceBootstrapped = true;
+      return out;
+    }
+    if (price < MIN_SANE_PRICE_USD) {
+      proj.priceUnknown = true;
+      proj.priceNow = price;
+      proj.liquidityUsd = liquidityUsd;
+      proj.priceBogus = true;
+      if (!proj.priceBootstrapped) proj.priceBootstrapped = true;
       return out;
     }
     proj.priceUnknown = false;
+    proj.priceBogus = false;
     proj.priceNow = price;
+    proj.liquidityUsd = liquidityUsd;
     if (!proj.priceBootstrapped || proj.priceStart == null) {
-      proj.priceStart = price;
-      proj.priceBootstrapped = true;
+      if (price >= MIN_SANE_PRICE_USD) {
+        proj.priceStart = price;
+        proj.priceBootstrapped = true;
+      }
       return out;
     }
+    if (proj.priceStart < MIN_SANE_PRICE_USD) {
+      proj.priceStart = price;
+      return out;
+    }
+    function movePct(from, to) {
+      if (!(from > 0) || !(to > 0)) return null;
+      return (to / from - 1) * 100;
+    }
+    var pctFromStart = movePct(proj.priceStart, price);
+    if (liquidityUsd == null || !(liquidityUsd >= MIN_LIQUIDITY_USD)) return out;
     if (!proj.firstAlert) {
+      if (pctFromStart != null && pctFromStart > MAX_SANE_MOVE_PCT) {
+        proj.priceStart = price;
+        return out;
+      }
       if (price >= proj.priceStart * 1.20) {
-        proj.firstAlert = { t: Date.now(), price: price, priceStart: proj.priceStart };
-        var pct1 = ((price / proj.priceStart - 1) * 100).toFixed(1);
-        out.push({ n: 1, reason: '相对异动开始价上涨 ' + pct1 + '%（起点 $' + fmtNum(proj.priceStart) + ' → 现价 $' + fmtNum(price) + '，阈值 ≥20%）' });
+        proj.firstAlert = { t: Date.now(), price: price, priceStart: proj.priceStart, liquidityUsd: liquidityUsd };
+        var pct1 = pctFromStart.toFixed(1);
+        out.push({ n: 1, reason: '相对异动开始价上涨 ' + pct1 + '%（起点 $' + fmtNum(proj.priceStart) + ' → 现价 $' + fmtNum(price) + '，阈值 ≥20%；流动性 $' + Math.round(liquidityUsd) + '）' });
       }
     } else if (!proj.secondAlert && proj.firstAlert.price) {
+      var pctFromFirst = movePct(proj.firstAlert.price, price);
+      if (pctFromFirst != null && pctFromFirst > MAX_SANE_MOVE_PCT) return out;
+      if (!(liquidityUsd >= MIN_LIQUIDITY_USD)) return out;
       if (price >= proj.firstAlert.price * 1.30) {
-        proj.secondAlert = { t: Date.now(), price: price };
-        var pct2 = ((price / proj.firstAlert.price - 1) * 100).toFixed(1);
-        out.push({ n: 2, reason: '相对第一次报警价再涨 ' + pct2 + '%（一报 $' + fmtNum(proj.firstAlert.price) + ' → 现价 $' + fmtNum(price) + '，阈值 ≥30%）' });
+        proj.secondAlert = { t: Date.now(), price: price, liquidityUsd: liquidityUsd };
+        var pct2 = pctFromFirst.toFixed(1);
+        out.push({ n: 2, reason: '相对第一次报警价再涨 ' + pct2 + '%（一报 $' + fmtNum(proj.firstAlert.price) + ' → 现价 $' + fmtNum(price) + '，阈值 ≥30%；流动性 $' + Math.round(liquidityUsd) + '）' });
       }
     }
     return out;
@@ -1339,8 +1573,8 @@
           if (cachedUnrenounced(c.chainId, proj.address)) proj.unrenounced = true;
           dropHoneypotAlerts(k, proj.address);
         } else {
-          var price = await fetchTokenPriceUsd(c.chainId, proj.priceToken);
-          var tokenHits = evalTokenAlerts(proj, price);
+          var market = await fetchTokenMarket(c.chainId, proj.priceToken);
+          var tokenHits = evalTokenAlerts(proj, market);
           if (tokenHits.length) {
             // 即将报警时必须先确认不是貔貅 / 未弃权 / 高税
             var blk = await isBlockedToken(c.chainId, proj.address, c.rpcs);
@@ -1366,8 +1600,14 @@
           }
         }
       } else {
-        var hits = evalParticipantAlerts(proj);
-        for (var hi = 0; hi < hits.length; hi++) pushAlert(k, proj, hits[hi].n, hits[hi].reason);
+        if (id.maxSupply != null) proj.maxSupply = id.maxSupply;
+        if (id.totalSupply != null) proj.totalSupply = id.totalSupply;
+        if (kind === 'NFT' && nftMintability(id.maxSupply, id.totalSupply) !== 'mintable') {
+          proj.nftMintStatus = nftMintability(id.maxSupply, id.totalSupply);
+        } else {
+          var hits = evalParticipantAlerts(proj);
+          for (var hi = 0; hi < hits.length; hi++) pushAlert(k, proj, hits[hi].n, hits[hi].reason);
+        }
       }
     }
     // also advance check windows for already-tracked projects not in top this round
@@ -1376,6 +1616,7 @@
       if (p.dropped || p.kind === 'TOKEN') return;
       if (seen[key]) return; // already evaluated above
       if (!p.discovered) return;
+      if (p.kind === 'NFT' && nftMintability(p.maxSupply, p.totalSupply) !== 'mintable') return;
       var hits2 = evalParticipantAlerts(p);
       for (var h2 = 0; h2 < hits2.length; h2++) pushAlert(k, p, hits2[h2].n, hits2[h2].reason);
     });
@@ -1392,8 +1633,8 @@
         dropHoneypotAlerts(k, tp0.address || taddr);
         continue;
       }
-      var price2 = await fetchTokenPriceUsd(c.chainId, tp0.priceToken || tp0.address || taddr);
-      var tokenHits2 = evalTokenAlerts(tp0, price2);
+      var market2 = await fetchTokenMarket(c.chainId, tp0.priceToken || tp0.address || taddr);
+      var tokenHits2 = evalTokenAlerts(tp0, market2);
       if (tokenHits2.length) {
         var blk3 = await isBlockedToken(c.chainId, tp0.address || taddr, c.rpcs);
         if (blk3.blocked) {
