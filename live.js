@@ -333,16 +333,6 @@
       t1.clear();
       var j1 = null;
       try { j1 = await r1.json(); } catch (e) { j1 = null; }
-      var waits = [1000, 2000, 4000];
-      for (var wi = 0; wi < waits.length; wi++) {
-        if (!(j1 && Number(j1.code) === 4029)) break;
-        out.notes.push('goplus:4029_retry_' + waits[wi]);
-        await new Promise(function (res) { setTimeout(res, waits[wi]); });
-        var t1b = withTimeout(6000);
-        r1 = await fetch('https://api.gopluslabs.io/api/v1/token_security/' + chainId + '?contract_addresses=' + addr.toLowerCase(), { cache: 'no-store', signal: t1b.signal });
-        t1b.clear();
-        try { j1 = await r1.json(); } catch (e) { j1 = null; }
-      }
       if (j1 && Number(j1.code) === 1) {
         var info = (j1.result && (j1.result[addr.toLowerCase()] || j1.result[addr])) || null;
         if (!info && j1.result) {
@@ -364,35 +354,18 @@
         } else out.notes.push('goplus:empty');
       } else if (j1) out.notes.push('goplus:code_' + j1.code);
     } catch (e) { out.notes.push('goplus:err'); }
-    {
-      out.sourcesTried.push('honeypot.is');
-      try {
-        var t2 = withTimeout(7000);
-        var r2 = await fetch('https://api.honeypot.is/v2/IsHoneypot?address=' + addr.toLowerCase() + '&chainID=' + chainId, { cache: 'no-store', signal: t2.signal });
-        t2.clear();
-        if (r2.ok) {
-          var j2 = await r2.json();
-          var sim = (j2 && j2.simulationResult) || {};
-          var buy3 = taxPctNum(sim.buyTax);
-          var sell3 = taxPctNum(sim.sellTax);
-          if (buy3 != null || sell3 != null) applyTax(buy3, sell3, 'honeypot.is');
-          var hpRes = j2 && j2.honeypotResult;
-          var risk = j2 && j2.summary && j2.summary.risk;
-          if (hpRes && typeof hpRes.isHoneypot === 'boolean') {
-            applyHp(hpRes.isHoneypot || risk === 'honeypot' || (sell3 != null && sell3 >= 99), 'honeypot.is');
-          } else if (risk === 'honeypot' || (sell3 != null && sell3 >= 99)) {
-            applyHp(true, 'honeypot.is');
-          }
-        } else out.notes.push('honeypot.is:http_' + r2.status);
-      } catch (e) { out.notes.push('honeypot.is:err'); }
-    }
     if (list.length) {
       out.sourcesTried.push('onchain-tax');
       var sels = [
         { sel: '0x4f7041a5', side: 'buy' }, { sel: '0xcc1776d3', side: 'sell' },
         { sel: '0x47062402', side: 'buy' }, { sel: '0x2b14ca56', side: 'sell' },
         { sel: '0xd85ba063', side: 'buy' }, { sel: '0x6a486a8e', side: 'sell' },
-        { sel: '0x252d723a', side: 'buy' }, { sel: '0xb0bc85de', side: 'sell' }
+        { sel: '0x252d723a', side: 'buy' }, { sel: '0xb0bc85de', side: 'sell' },
+        { sel: '0x42a11095', side: 'buy' }, { sel: '0xca9ec199', side: 'sell' },
+        { sel: '0x62290a93', side: 'buy' }, { sel: '0x39fba650', side: 'sell' },
+        { sel: '0x46469afb', side: 'buy' }, { sel: '0x1bff7898', side: 'sell' },
+        { sel: '0x59b107b9', side: 'buy' }, { sel: '0x9d9241ec', side: 'sell' },
+        { sel: '0x691f224f', side: 'buy' }, { sel: '0x24024efd', side: 'sell' }
       ];
       function decodeTax(raw) {
         if (!raw || raw === '0x' || raw.length < 3) return null;
@@ -417,6 +390,179 @@
       }
       if (buyPct != null || sellPct != null) applyTax(buyPct, sellPct, 'onchain-tax');
       else out.notes.push('onchain-tax:no_view');
+    }
+    if (!(out.highTax || out.honeypot) && list.length && (chainId === 1 || chainId === 56 || chainId === 8453)) {
+      out.sourcesTried.push('rpc-sim');
+      try {
+        var SIM_BUYER = '0x00000000000000000000000000000000000a11ce';
+        var SIM_DEX = {
+          1: { router: '0x7a250d5630b4cf539739df2c5dacb4c659f2488d', factory: '0x5c69bee701ef814a2b6a3edd4b1652cb9cc5aa6f', weth: '0xc02aaa39b223fe8d0a0e5c4f27ead9083c756cc2', stables: ['0xdac17f958d2ee523a2206206994597c13d831ec7', '0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48'] },
+          56: { router: '0x10ed43c718714eb63d5aa57b78b54704e256024e', factory: '0xca143ce32fe78f1f7019d7d551a6402fc5350c73', weth: '0xbb4cdb9cbd36b01bd1cbaebf2de08d9173bc095c', stables: ['0x55d398326f99059ff775485246999027b3197955', '0x8ac76a51cc950d9822d68b83fe1ad97b32cd580d'] },
+          8453: { router: '0x4752ba5dbc23f44d87826276bf6fd6b1c372ad24', factory: '0x8909dc15e40173ff4699343b6eb8132c65e18ec6', weth: '0x4200000000000000000000000000000000000006', stables: ['0x833589fcd6edb6e08f4c7c32d4f71b54bda02913', '0xd9aaec86b65d86f6a7b5b1b0c42ffa531710b6ca'] }
+        };
+        var dex = SIM_DEX[chainId];
+        function pad32(hex) { return String(hex).replace(/^0x/, '').padStart(64, '0'); }
+        function simAddr(a) { return pad32(String(a).toLowerCase()); }
+        function simUint(n) { return pad32(BigInt(n).toString(16)); }
+        function simWord(raw, i) { return BigInt('0x' + raw.slice(2 + 64 * i, 2 + 64 * (i + 1))); }
+        async function rpcMethod(method, params) {
+          for (var ri = 0; ri < list.length; ri++) {
+            try {
+              var res = await rpc([list[ri]], method, params);
+              if (res != null) return res;
+            } catch (e) {}
+          }
+          return null;
+        }
+        async function simPair(a, b) {
+          var raw = await call(list, dex.factory, '0xe6a43905' + simAddr(a) + simAddr(b));
+          if (!raw || raw.length < 66) return null;
+          var pair = ('0x' + raw.slice(-40)).toLowerCase();
+          if (/^0x0+$/.test(pair)) return null;
+          return pair;
+        }
+        function buyCalldata(path) {
+          return '0xb6f9de95' + simUint(0) + simUint(128) + simAddr(SIM_BUYER) + simUint(deadline) + simUint(path.length) + path.map(simAddr).join('');
+        }
+        function sellCalldata(amountIn, path) {
+          return '0x5c11d795' + simUint(amountIn) + simUint(0) + simUint(160) + simAddr(SIM_BUYER) + simUint(deadline) + simUint(path.length) + path.map(simAddr).join('');
+        }
+        function quoteCalldata(amountIn, path) {
+          return '0xd06ca61f' + simUint(amountIn) + simUint(64) + simUint(path.length) + path.map(simAddr).join('');
+        }
+        function measuredPct(expected, got) {
+          if (expected <= 0n) return null;
+          var pct = Number((expected - got) * 100000n / expected) / 1000;
+          if (!isFinite(pct)) return null;
+          if (pct < -1) return null;
+          if (pct < 0) return 0;
+          if (pct > 100) return 100;
+          return pct;
+        }
+        var token = addr.toLowerCase();
+        var buyPath = null;
+        if (await simPair(token, dex.weth)) buyPath = [dex.weth, token];
+        else {
+          for (var sti = 0; sti < dex.stables.length; sti++) {
+            var stable = dex.stables[sti];
+            if ((await simPair(token, stable)) && (await simPair(dex.weth, stable))) { buyPath = [dex.weth, stable, token]; break; }
+          }
+        }
+        if (!buyPath) out.notes.push('rpc-sim:no_v2_path');
+        else {
+          var amountIn = 10n ** 16n;
+          var deadline = BigInt(Math.floor(Date.now() / 1000) + 7200);
+          var quoteRaw = await call(list, dex.router, quoteCalldata(amountIn, buyPath));
+          if (!quoteRaw || quoteRaw === '0x') out.notes.push('rpc-sim:quote_failed');
+          else {
+            var expected = simWord(quoteRaw, 2 + buyPath.length - 1);
+            var buyData = buyCalldata(buyPath);
+            var overrides = {};
+            overrides[SIM_BUYER] = { balance: '0x' + (10n ** 19n).toString(16) };
+            var buySim = await rpcMethod('eth_simulateV1', [{ blockStateCalls: [{ stateOverrides: overrides, calls: [
+              { from: SIM_BUYER, to: dex.router, data: buyData, value: '0x' + amountIn.toString(16) },
+              { from: SIM_BUYER, to: token, data: '0x70a08231' + simAddr(SIM_BUYER) }
+            ] }], validation: false }, 'latest']);
+            var buyCalls = buySim && buySim[0] && buySim[0].calls;
+            if (!buyCalls || !buyCalls[0]) out.notes.push('rpc-sim:buy_no_result');
+            else if (buyCalls[0].status !== '0x1') out.notes.push('rpc-sim:buy_reverted');
+            else {
+              var got = buyCalls[1] && buyCalls[1].status === '0x1' && buyCalls[1].returnData && buyCalls[1].returnData !== '0x' ? BigInt(buyCalls[1].returnData) : 0n;
+              var buyTax = measuredPct(expected, got);
+              if (got === 0n) { applyHp(true, 'rpc-sim'); out.notes.push('rpc-sim:buy_got_zero'); }
+              else {
+                var sellPath = buyPath.slice().reverse();
+                var sellSim = await rpcMethod('eth_simulateV1', [{ blockStateCalls: [{ stateOverrides: overrides, calls: [
+                  { from: SIM_BUYER, to: dex.router, data: buyData, value: '0x' + amountIn.toString(16) },
+                  { from: SIM_BUYER, to: dex.router, data: quoteCalldata(got, sellPath) },
+                  { from: SIM_BUYER, to: token, data: '0x095ea7b3' + simAddr(dex.router) + simUint((1n << 256n) - 1n) },
+                  { from: SIM_BUYER, to: dex.router, data: sellCalldata(got, sellPath) },
+                  { from: SIM_BUYER, to: dex.weth, data: '0x70a08231' + simAddr(SIM_BUYER) }
+                ] }], validation: false }, 'latest']);
+                var sellCalls = sellSim && sellSim[0] && sellSim[0].calls;
+                if (!sellCalls || !sellCalls[3]) {
+                  out.notes.push('rpc-sim:sell_no_result');
+                  if (buyTax != null) applyTax(buyTax, null, 'rpc-sim');
+                } else if (sellCalls[3].status !== '0x1') {
+                  applyHp(true, 'rpc-sim');
+                  out.notes.push('rpc-sim:sell_reverted');
+                  if (buyTax != null) applyTax(buyTax, null, 'rpc-sim');
+                } else {
+                  var sellTax = null;
+                  if (sellCalls[1] && sellCalls[1].status === '0x1' && sellCalls[1].returnData && sellCalls[1].returnData !== '0x' && sellCalls[4] && sellCalls[4].status === '0x1') {
+                    sellTax = measuredPct(simWord(sellCalls[1].returnData, 2 + sellPath.length - 1), BigInt(sellCalls[4].returnData));
+                  }
+                  if (buyTax != null || sellTax != null) applyTax(buyTax, sellTax, 'rpc-sim');
+                  applyHp(false, 'rpc-sim');
+                  out.notes.push('rpc-sim:buy=' + buyTax + ',sell=' + sellTax);
+                }
+              }
+            }
+          }
+        }
+      } catch (e) { out.notes.push('rpc-sim:err'); }
+    }
+    if (!(out.highTax || out.honeypot) && !(out.taxConfirmed && out.honeypotConfirmed)) {
+    {
+      out.sourcesTried.push('honeypot.is');
+      function pairAddrOf(j) {
+        if (!j) return '';
+        if (j.pairAddress) return String(j.pairAddress).toLowerCase();
+        var nested = j.pair && j.pair.pair && j.pair.pair.address;
+        return nested ? String(nested).toLowerCase() : '';
+      }
+      function zeroPair(j) {
+        var p = pairAddrOf(j);
+        return !p || /^0x0+$/.test(p);
+      }
+      function absorbHp(j, simulated) {
+        if (!j) return;
+        var hpRes = j.honeypotResult;
+        var risk = j.summary && j.summary.risk;
+        if (j.simulationSuccess === false) {
+          out.notes.push('honeypot.is:simulation_failed');
+          if ((hpRes && hpRes.isHoneypot === true) || risk === 'honeypot') applyHp(true, 'honeypot.is');
+          return;
+        }
+        var sim = j.simulationResult || {};
+        var buy3 = taxPctNum(sim.buyTax);
+        var sell3 = taxPctNum(sim.sellTax);
+        var isHp = (hpRes && hpRes.isHoneypot === true) || risk === 'honeypot' || (sell3 != null && sell3 >= 99);
+        if (simulated) {
+          if (isHp) applyHp(true, 'honeypot.is-sim');
+          if ((buy3 != null && buy3 > 1.6) || (sell3 != null && sell3 > 1.6)) applyTax(buy3, sell3, 'honeypot.is-sim');
+          else out.notes.push('honeypot.is:simulated_low_tax_ignored');
+          return;
+        }
+        if (buy3 != null || sell3 != null) applyTax(buy3, sell3, 'honeypot.is');
+        if (hpRes && typeof hpRes.isHoneypot === 'boolean') applyHp(isHp, 'honeypot.is');
+        else if (isHp) applyHp(true, 'honeypot.is');
+      }
+      async function getHp(extra) {
+        var t2 = withTimeout(extra ? 9000 : 7000);
+        try {
+          var r2 = await fetch('https://api.honeypot.is/v2/IsHoneypot?address=' + addr.toLowerCase() + '&chainID=' + chainId + (extra || ''), { cache: 'no-store', signal: t2.signal });
+          t2.clear();
+          var j2 = null;
+          try { j2 = await r2.json(); } catch (e) { j2 = null; }
+          return { ok: r2.ok, status: r2.status, json: j2 };
+        } catch (e) {
+          t2.clear();
+          return { ok: false, status: 0, json: null };
+        }
+      }
+      var plain = await getHp('');
+      var plainOk = plain.json && plain.ok && !plain.json.error;
+      if (plainOk) absorbHp(plain.json, zeroPair(plain.json));
+      else out.notes.push('honeypot.is:http_' + (plain.status || 'err'));
+      var realPlain = plainOk && !zeroPair(plain.json) && plain.json.simulationSuccess !== false;
+      if (!realPlain) {
+        out.sourcesTried.push('honeypot.is:simulateLiquidity');
+        var simr = await getHp('&simulateLiquidity=true');
+        if (simr.json && simr.ok && !simr.json.error) absorbHp(simr.json, zeroPair(simr.json));
+        else out.notes.push('honeypot.is:sim_http_' + (simr.status || 'err'));
+      }
+    }
     }
     var ttl = (out.honeypot || out.highTax || out.unrenounced) ? (30 * 24 * 3600 * 1000)
       : (out.taxConfirmed && out.honeypotConfirmed) ? (6 * 3600 * 1000) : (5 * 60 * 1000);
