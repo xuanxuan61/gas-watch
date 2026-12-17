@@ -1,3 +1,27 @@
 {
-  "items": []
+  "items": [
+    {
+      "id": "BTC-inscription:unknown-a1-1797549047413",
+      "title": "BTC · 第1次报警",
+      "graded": true,
+      "alertN": 1,
+      "triggerReason": "首次归因后 2 次检测内新增唯一地址 284 个（阈值 ≥20），当前累计 347 个唯一地址",
+      "chain": "BTC",
+      "chainLabel": "Bitcoin 主网",
+      "timeShanghai": "2026/12/18 07:10:47",
+      "timeUtc": "2026-12-17T23:10:47.414Z",
+      "gas": 5,
+      "unit": "sat/vB",
+      "baseline": 2,
+      "spikeReason": "相对中位数×2.5（基线 2.00 → 当前 5.00）；绝对抬升 ≥ 2.00（基线 2.00）",
+      "project": "未识别铭文簇",
+      "mintSite": "未找到",
+      "oneLiner": "首次归因后 2 次检测内新增唯一地址 284 个（阈值 ≥20），当前累计 347 个唯一地址。项目：未识别铭文簇（BTC）。",
+      "supply": "总量未知",
+      "explorer": "https://mempool.space/block/980558",
+      "kind": "BTC",
+      "contract": "inscription:unknown",
+      "twitter": null
+    }
+  ]
 }
