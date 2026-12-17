@@ -502,6 +502,157 @@
         }
       } catch (e) { out.notes.push('rpc-sim:err'); }
     }
+
+    if (!(out.highTax || out.honeypot) && !(out.taxConfirmed && out.honeypotConfirmed) && list.length && (chainId === 1 || chainId === 56 || chainId === 8453)) {
+      out.sourcesTried.push('rpc-sim-v3');
+      try {
+        var V3_BUYER = '0x00000000000000000000000000000000000a11ce';
+        var SIM_V3 = {
+          1: { factory: '0x1f98431c8ad98523631ae4a59f267346ea31f984', quoter: '0x61ffe014ba17989e743c5f6cb21bf9697530b21e', router: '0x68b3465833fb72a70ecdf485e0e4c7bd8665fc45', weth: '0xc02aaa39b223fe8d0a0e5c4f27ead9083c756cc2', stables: ['0xdac17f958d2ee523a2206206994597c13d831ec7', '0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48'], fees: [100, 500, 3000, 10000] },
+          56: { factory: '0x0bfbcf9fa4f9c56b0f40a671ad40e0805a091865', quoter: '0xb048bbc1ee6b733fffcfb9e9cef7375518e25997', router: '0x13f4ea83d0bd40e75c8222255bc855a974568dd4', weth: '0xbb4cdb9cbd36b01bd1cbaebf2de08d9173bc095c', stables: ['0x55d398326f99059ff775485246999027b3197955', '0x8ac76a51cc950d9822d68b83fe1ad97b32cd580d'], fees: [100, 500, 2500, 10000] },
+          8453: { factory: '0x33128a8fc17869897dce68ed026d694621f6fdfd', quoter: '0x3d4e44eb1374240ce5f1b871ab261cd16335b76a', router: '0x2626664c2603336e57b271c5c0b26f421741e481', weth: '0x4200000000000000000000000000000000000006', stables: ['0x833589fcd6edb6e08f4c7c32d4f71b54bda02913', '0xd9aaec86b65d86f6a7b5b1b0c42ffa531710b6ca'], fees: [100, 500, 3000, 10000] }
+        };
+        var v3 = SIM_V3[chainId];
+        function v3Pad(hex) { return String(hex).replace(/^0x/, '').padStart(64, '0'); }
+        function v3Addr(a) { return v3Pad(String(a).toLowerCase()); }
+        function v3Uint(n) { return v3Pad(BigInt(n).toString(16)); }
+        function v3DecodeAddr(raw) { if (!raw || raw.length < 66) return null; return ('0x' + raw.slice(-40)).toLowerCase(); }
+        async function v3Rpc(method, params) {
+          for (var ri = 0; ri < list.length; ri++) {
+            try {
+              var res = await rpc([list[ri]], method, params);
+              if (res != null) return res;
+            } catch (e) {}
+          }
+          return null;
+        }
+        async function v3BestPool(a, b) {
+          var best = null;
+          for (var fi = 0; fi < v3.fees.length; fi++) {
+            var fee = v3.fees[fi];
+            var raw = await call(list, v3.factory, '0x1698ee82' + v3Addr(a) + v3Addr(b) + v3Uint(fee));
+            var pool = v3DecodeAddr(raw);
+            if (!pool || /^0x0+$/.test(pool)) continue;
+            var liqRaw = await call(list, pool, '0x1a686502');
+            if (!liqRaw || liqRaw === '0x') continue;
+            var liq = 0n;
+            try { liq = BigInt(liqRaw); } catch (e) { continue; }
+            if (liq <= 0n) continue;
+            if (!best || liq > best.liq) best = { pool: pool, fee: fee, liq: liq };
+          }
+          return best;
+        }
+        function v3QuoteSingle(tokenIn, tokenOut, amount, fee) {
+          return '0xc6a5026a' + v3Addr(tokenIn) + v3Addr(tokenOut) + v3Uint(amount) + v3Uint(fee) + v3Uint(0);
+        }
+        function v3SwapSingle(tokenIn, tokenOut, fee, amount) {
+          return '0x04e45aaf' + v3Addr(tokenIn) + v3Addr(tokenOut) + v3Uint(fee) + v3Addr(V3_BUYER) + v3Uint(amount) + v3Uint(0) + v3Uint(0);
+        }
+        function v3Path(hops) {
+          var outp = hops[0].token.toLowerCase().replace(/^0x/, '');
+          for (var i = 1; i < hops.length; i++) {
+            outp += BigInt(hops[i - 1].fee).toString(16).padStart(6, '0');
+            outp += hops[i].token.toLowerCase().replace(/^0x/, '');
+          }
+          return outp;
+        }
+        function v3QuotePath(pathHex, amount) {
+          var bytes = pathHex.length / 2;
+          var padded = pathHex + '0'.repeat((64 - (pathHex.length % 64)) % 64);
+          return '0xcdca1753' + v3Uint(64) + v3Uint(amount) + v3Uint(bytes) + padded;
+        }
+        function v3SwapPath(pathHex, amount) {
+          var bytes = pathHex.length / 2;
+          var padded = pathHex + '0'.repeat((64 - (pathHex.length % 64)) % 64);
+          return '0xb858183f' + v3Uint(32) + v3Uint(128) + v3Addr(V3_BUYER) + v3Uint(amount) + v3Uint(0) + v3Uint(bytes) + padded;
+        }
+        function v3Pct(expected, got) {
+          if (expected <= 0n) return null;
+          var pct = Number((expected - got) * 100000n / expected) / 1000;
+          if (!isFinite(pct)) return null;
+          if (pct < -1) return null;
+          if (pct < 0) return 0;
+          if (pct > 100) return 100;
+          return pct;
+        }
+        var token3 = addr.toLowerCase();
+        var direct = await v3BestPool(v3.weth, token3);
+        var route = null;
+        if (direct) route = { kind: 'single', fee: direct.fee };
+        else {
+          for (var si3 = 0; si3 < v3.stables.length; si3++) {
+            var st = v3.stables[si3];
+            var pa = await v3BestPool(v3.weth, st);
+            var pb = await v3BestPool(st, token3);
+            if (pa && pb) {
+              route = {
+                kind: 'path',
+                buyPath: v3Path([{ token: v3.weth, fee: pa.fee }, { token: st, fee: pb.fee }, { token: token3 }]),
+                sellPath: v3Path([{ token: token3, fee: pb.fee }, { token: st, fee: pa.fee }, { token: v3.weth }])
+              };
+              break;
+            }
+          }
+        }
+        if (!route) out.notes.push('rpc-sim-v3:no_pool');
+        else {
+          var amount3 = 10n ** 16n;
+          var quoteData3 = route.kind === 'single' ? v3QuoteSingle(v3.weth, token3, amount3, route.fee) : v3QuotePath(route.buyPath, amount3);
+          var quoteRaw3 = await call(list, v3.quoter, quoteData3);
+          if (!quoteRaw3 || quoteRaw3 === '0x' || quoteRaw3.length < 66) out.notes.push('rpc-sim-v3:quote_failed');
+          else {
+            var expected3 = BigInt('0x' + quoteRaw3.slice(2, 66));
+            var buyData3 = route.kind === 'single' ? v3SwapSingle(v3.weth, token3, route.fee, amount3) : v3SwapPath(route.buyPath, amount3);
+            var overrides3 = {};
+            overrides3[V3_BUYER] = { balance: '0x' + (10n ** 19n).toString(16) };
+            var max3 = (1n << 256n) - 1n;
+            var buyPrefix3 = [
+              { from: V3_BUYER, to: v3.weth, data: '0xd0e30db0', value: '0x' + amount3.toString(16) },
+              { from: V3_BUYER, to: v3.weth, data: '0x095ea7b3' + v3Addr(v3.router) + v3Uint(max3) },
+              { from: V3_BUYER, to: v3.router, data: buyData3 },
+              { from: V3_BUYER, to: token3, data: '0x70a08231' + v3Addr(V3_BUYER) }
+            ];
+            var buySim3 = await v3Rpc('eth_simulateV1', [{ blockStateCalls: [{ stateOverrides: overrides3, calls: buyPrefix3 }], validation: false }, 'latest']);
+            var buyCalls3 = buySim3 && buySim3[0] && buySim3[0].calls;
+            if (!buyCalls3 || !buyCalls3[2]) out.notes.push('rpc-sim-v3:buy_no_result');
+            else if (buyCalls3[2].status !== '0x1') out.notes.push('rpc-sim-v3:buy_reverted');
+            else {
+              var got3 = buyCalls3[3] && buyCalls3[3].status === '0x1' && buyCalls3[3].returnData && buyCalls3[3].returnData !== '0x' ? BigInt(buyCalls3[3].returnData) : 0n;
+              var buyTax3 = v3Pct(expected3, got3);
+              if (got3 === 0n) { applyHp(true, 'rpc-sim-v3'); out.notes.push('rpc-sim-v3:buy_got_zero'); }
+              else {
+                var sellQuote3 = route.kind === 'single' ? v3QuoteSingle(token3, v3.weth, got3, route.fee) : v3QuotePath(route.sellPath, got3);
+                var sellData3 = route.kind === 'single' ? v3SwapSingle(token3, v3.weth, route.fee, got3) : v3SwapPath(route.sellPath, got3);
+                var sellSim3 = await v3Rpc('eth_simulateV1', [{ blockStateCalls: [{ stateOverrides: overrides3, calls: buyPrefix3.concat([
+                  { from: V3_BUYER, to: v3.quoter, data: sellQuote3 },
+                  { from: V3_BUYER, to: token3, data: '0x095ea7b3' + v3Addr(v3.router) + v3Uint(max3) },
+                  { from: V3_BUYER, to: v3.router, data: sellData3 },
+                  { from: V3_BUYER, to: v3.weth, data: '0x70a08231' + v3Addr(V3_BUYER) }
+                ]) }], validation: false }, 'latest']);
+                var sellCalls3 = sellSim3 && sellSim3[0] && sellSim3[0].calls;
+                if (!sellCalls3 || !sellCalls3[6]) {
+                  out.notes.push('rpc-sim-v3:sell_no_result');
+                  if (buyTax3 != null) applyTax(buyTax3, null, 'rpc-sim-v3');
+                } else if (sellCalls3[6].status !== '0x1') {
+                  applyHp(true, 'rpc-sim-v3');
+                  out.notes.push('rpc-sim-v3:sell_reverted');
+                  if (buyTax3 != null) applyTax(buyTax3, null, 'rpc-sim-v3');
+                } else {
+                  var sellTax3 = null;
+                  if (sellCalls3[4] && sellCalls3[4].status === '0x1' && sellCalls3[4].returnData && sellCalls3[4].returnData !== '0x' && sellCalls3[7] && sellCalls3[7].status === '0x1') {
+                    sellTax3 = v3Pct(BigInt('0x' + sellCalls3[4].returnData.slice(2, 66)), BigInt(sellCalls3[7].returnData));
+                  }
+                  if (buyTax3 != null || sellTax3 != null) applyTax(buyTax3, sellTax3, 'rpc-sim-v3');
+                  applyHp(false, 'rpc-sim-v3');
+                  out.notes.push('rpc-sim-v3:buy=' + buyTax3 + ',sell=' + sellTax3);
+                }
+              }
+            }
+          }
+        }
+      } catch (e) { out.notes.push('rpc-sim-v3:err'); }
+    }
+
     if (!(out.highTax || out.honeypot) && !(out.taxConfirmed && out.honeypotConfirmed)) {
     {
       out.sourcesTried.push('honeypot.is');
