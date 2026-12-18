@@ -1,6 +1,29 @@
 {
   "items": [
     {
+      "id": "ETH-0xc39f6805baec6907a436f34cacd8c143eb702d60-a1-1797623112742",
+      "title": "代币 · 第1次报警",
+      "graded": true,
+      "alertN": 1,
+      "triggerReason": "相对异动开始价上涨 52.3%（起点 $0.0001666 → 现价 $0.0002538，阈值 ≥20%；流动性 $28155）",
+      "chain": "ETH",
+      "chainLabel": "Ethereum 主网",
+      "timeShanghai": "2026/12/19 03:45:12",
+      "timeUtc": "2026-12-18T19:45:12.743Z",
+      "gas": 0.161485336,
+      "unit": "gwei",
+      "baseline": 0.083661886,
+      "spikeReason": "未触发阈值",
+      "project": "WarTime（WARTIME）",
+      "mintSite": "未找到",
+      "oneLiner": "相对异动开始价上涨 52.3%（起点 $0.0001666 → 现价 $0.0002538，阈值 ≥20%；流动性 $28155）。项目：WarTime（WARTIME）（代币）。",
+      "supply": "现价 $0.0002538",
+      "explorer": "https://etherscan.io/address/0xc39f6805baec6907a436f34cacd8c143eb702d60",
+      "kind": "TOKEN",
+      "contract": "0xc39f6805baec6907a436f34cacd8c143eb702d60",
+      "twitter": null
+    },
+    {
       "id": "BTC-inscription:unknown-a2-1797560095878",
       "title": "BTC · 第2次报警",
       "graded": true,
