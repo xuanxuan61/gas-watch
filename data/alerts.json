@@ -1,6 +1,29 @@
 {
   "items": [
     {
+      "id": "BTC-rune:cluster-a2-1797645595425",
+      "title": "BTC · 第2次报警",
+      "graded": true,
+      "alertN": 2,
+      "triggerReason": "第一次报警后 5 次检测内又新增唯一地址 73 个（阈值 ≥60），重点关注",
+      "chain": "BTC",
+      "chainLabel": "Bitcoin 主网",
+      "timeShanghai": "2026/12/19 09:59:55",
+      "timeUtc": "2026-12-19T01:59:55.425Z",
+      "gas": 1,
+      "unit": "sat/vB",
+      "baseline": 2,
+      "spikeReason": "未触发阈值",
+      "project": "符文活动簇",
+      "mintSite": "未找到",
+      "oneLiner": "第一次报警后 5 次检测内又新增唯一地址 73 个（阈值 ≥60），重点关注。项目：符文活动簇（BTC）。",
+      "supply": "总量未知",
+      "explorer": "https://mempool.space/block/980558",
+      "kind": "BTC",
+      "contract": "rune:cluster",
+      "twitter": null
+    },
+    {
       "id": "ETH-0xc39f6805baec6907a436f34cacd8c143eb702d60-a1-1797623112742",
       "title": "代币 · 第1次报警",
       "graded": true,
