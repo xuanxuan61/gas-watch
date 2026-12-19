@@ -1,6 +1,29 @@
 {
   "items": [
     {
+      "id": "BSC-0x012908aa562436c79715f3b4a65791d0829a55df-a1-1797722936408",
+      "title": "代币 · 第1次报警",
+      "graded": true,
+      "alertN": 1,
+      "triggerReason": "相对异动开始价上涨 67.3%（起点 $5.382e-7 → 现价 $9.004e-7，阈值 ≥20%；流动性 $28969）",
+      "chain": "BSC",
+      "chainLabel": "BSC 主网（BNB Smart Chain）",
+      "timeShanghai": "2026/12/20 07:28:56",
+      "timeUtc": "2026-12-19T23:28:56.408Z",
+      "gas": 0.05,
+      "unit": "gwei",
+      "baseline": 0.05,
+      "spikeReason": "未触发阈值",
+      "project": "Dataline（DAT）",
+      "mintSite": "未找到",
+      "oneLiner": "相对异动开始价上涨 67.3%（起点 $5.382e-7 → 现价 $9.004e-7，阈值 ≥20%；流动性 $28969）。项目：Dataline（DAT）（代币）。",
+      "supply": "现价 $9.004e-7",
+      "explorer": "https://bscscan.com/address/0x012908aa562436c79715f3b4a65791d0829a55df",
+      "kind": "TOKEN",
+      "contract": "0x012908aa562436c79715f3b4a65791d0829a55df",
+      "twitter": null
+    },
+    {
       "id": "BTC-rune:cluster-a2-1797645595425",
       "title": "BTC · 第2次报警",
       "graded": true,
