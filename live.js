@@ -1484,7 +1484,7 @@
     }
         // Ink new-chain: higher sensitivity. Before 0.01/2.5/0.02; after 0.005/1.8/0.008.
     if (k === 'INK') {
-      var s3 = detectSpike(r.gas, gases, { minAbs: 0.005, ratio: 1.8, absDelta: 0.008 });
+      var s3 = detectSpike(r.gas, gases, { minAbs: 0.0012, ratio: 1.5, absDelta: 0.0003 });
       if (r.util >= 0.7 && utils.length >= 4 && r.util > median(utils) + 0.15) { s3.anomaly = true; s3.reason = (s3.reason !== '未触发阈值' && s3.reason.indexOf('样本不足') < 0 ? s3.reason + '；' : '') + '区块利用率飙高'; }
       return s3;
     }
