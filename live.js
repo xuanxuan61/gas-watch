@@ -1463,12 +1463,12 @@
       return s2;
     }
     if (k === 'XLAYER') {
-      var g = detectSpike(r.gas, gases, { minAbs: 0.05, ratio: 3, absDelta: 0.05 });
+      var g = detectSpike(r.gas, gases, { minAbs: 0.028, ratio: 1.6, absDelta: 0.01 });
       var ua = false, ur = '';
       if (utils.length >= 4) {
         var mu = median(utils);
-        if (r.util >= 0.35 && r.util >= mu * 2.5) { ua = true; ur = '区块利用率异动（基线 ' + fmtNum(mu) + ' → 当前 ' + fmtNum(r.util) + '）'; }
-        else if (r.util >= 0.6) { ua = true; ur = '区块利用率偏高 ' + fmtNum(r.util); }
+        if (r.util >= 0.025 && r.util >= mu * 2.2) { ua = true; ur = '区块利用率异动（基线 ' + fmtNum(mu) + ' → 当前 ' + fmtNum(r.util) + '）'; }
+        else if (r.util >= 0.05) { ua = true; ur = '区块利用率偏高 ' + fmtNum(r.util); }
       }
       return { anomaly: g.anomaly || ua, reason: [g.anomaly ? g.reason : null, ua ? ur : null].filter(Boolean).join('；') || g.reason, baseline: g.baseline };
     }

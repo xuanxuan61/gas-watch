@@ -1219,8 +1219,10 @@ export async function runOnce(opts = {}) {
   async function processXlayer() {
     if (!readings.XLAYER) return;
     const hist = history.XLAYER.map((h) => h.gas);
-    let spike = detectSpike(readings.XLAYER.gas ?? 0, hist, { minAbs: 0.05, ratio: 3, absDelta: 0.05, minSamples: 4 });
-    spike = applyUtilSpike(spike, readings.XLAYER, history.XLAYER, { utilHigh: 0.85, utilRatio: 2.5, utilMin: 0.6 });
+    // OKB/X Layer: gasPrice stays near 0.02 gwei and utilization is usually under 1%.
+    // Old gates minAbs 0.05 / ratio 3 and utilMin 0.6 / utilHigh 0.85 never saw real OKB bursts.
+    let spike = detectSpike(readings.XLAYER.gas ?? 0, hist, { minAbs: 0.028, ratio: 1.6, absDelta: 0.01, minSamples: 4 });
+    spike = applyUtilSpike(spike, readings.XLAYER, history.XLAYER, { utilHigh: 0.05, utilRatio: 2.2, utilMin: 0.025 });
     let attribution = null;
     spike = projectSpike("XLAYER", spike);
     if (mode !== "gas" && (spike.anomaly || forceAttr || tracking.XLAYER)) {
