@@ -9,7 +9,7 @@
   var FIRST_ADDR_DELTA = 20;
   var SECOND_ADDR_DELTA = 60;
   var STORAGE_VER = 'v4-shelf-bust';
-  var BUILD_ID = 'hp25-rules-20261220';
+  var BUILD_ID = 'hp26-holders-20261220';
   var COL_MAX = 10;
   var CHAINS = {
     BTC: { label: 'Bitcoin 主网', voice: 'BTC异动', unit: 'sat/vB' },
@@ -272,7 +272,7 @@
       honeypot: false, honeypotConfirmed: false,
       highTax: false, taxConfirmed: false,
       buyTaxPct: null, sellTaxPct: null,
-      unrenounced: false, unrenouncedConfirmed: false, isOpenSource: null, holderConcentrated: false, holderTop10Pct: null,
+      unrenounced: false, unrenouncedConfirmed: false, isOpenSource: null, holderConcentrated: false, holderTop10Pct: null, holderUnconfirmed: false,
       sourcesTried: [], sourceUsed: null, notes: []
     };
     if (!addr || !/^0x[a-fA-F0-9]{40}$/.test(addr)) return out;
@@ -367,6 +367,29 @@
         } else out.notes.push('goplus:empty');
       } else if (j1) out.notes.push('goplus:code_' + j1.code);
     } catch (e) { out.notes.push('goplus:err'); }
+    if (out.isOpenSource == null && (chainId === 1 || chainId === 56 || chainId === 8453 || chainId === 196 || chainId === 57073)) {
+      out.sourcesTried.push('sourcify');
+      try {
+        var ts = withTimeout(6000);
+        var rs = await fetch('https://sourcify.dev/server/v2/contract/' + chainId + '/' + addr.toLowerCase(), { cache: 'no-store', signal: ts.signal });
+        ts.clear();
+        if (rs.status === 404) {
+          out.isOpenSource = '0';
+          out.notes.push('sourcify:not_verified');
+        } else if (rs.ok) {
+          var js = null; try { js = await rs.json(); } catch (e) { js = null; }
+          if (js && (js.match === 'match' || js.match === 'partial' || js.runtimeMatch === 'match' || js.runtimeMatch === 'partial' || js.matchId)) {
+            out.isOpenSource = '1';
+            out.notes.push('sourcify:verified');
+          } else out.notes.push('sourcify:unknown');
+        } else out.notes.push('sourcify:http_' + rs.status);
+      } catch (e) { out.notes.push('sourcify:err'); }
+    }
+    if (!out.unrenouncedConfirmed && out.isOpenSource === '0') {
+      out.unrenounced = true;
+      out.unrenouncedConfirmed = true;
+      out.notes.push('closed_source_unrenounced');
+    }
     if (list.length) {
       out.sourcesTried.push('onchain-tax');
       var sels = [
@@ -741,29 +764,169 @@
     var sec = await getTokenSecurityLive(chainId, addr, rpcs);
     return !!sec.highTax;
   }
-    async function fetchTop10HolderPctLive(chainId, addr) {
-    var out = { pct: null, counted: 0 };
-    if (!(chainId === 1 || chainId === 56 || chainId === 8453)) return out;
+    async function fetchTop10HolderPctLive(chainId, addr, rpcs) {
+    var out = { pct: null, counted: 0, source: null, notes: [] };
+    var token = String(addr).toLowerCase();
+    var burn = { "0x0000000000000000000000000000000000000000":1, "0x000000000000000000000000000000000000dead":1, "0x0000000000000000000000000000000000000001":1 };
+    var lpRe = /pancake|uniswap|sushiswap|aerodrome|baseswap|camelot|curve|velodrome|inkyswap|reservoir|thena|ramses|solidly/i;
+    function withTimeout(ms) {
+      var ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
+      var timer = ctrl ? setTimeout(function () { try { ctrl.abort(); } catch (e) {} }, ms) : null;
+      return { signal: ctrl ? ctrl.signal : undefined, clear: function () { if (timer) clearTimeout(timer); } };
+    }
+    if (chainId === 1 || chainId === 56 || chainId === 8453) {
+      try {
+        var t = withTimeout(5000);
+        var r = await fetch("https://api.gopluslabs.io/api/v1/token_security/" + chainId + "?contract_addresses=" + token, { cache: "no-store", signal: t.signal });
+        t.clear();
+        var j = await r.json();
+        if (j && Number(j.code) === 1) {
+          var info = (j.result && (j.result[token] || j.result[addr])) || null;
+          if (!info && j.result) { var ks = Object.keys(j.result); if (ks.length === 1) info = j.result[ks[0]]; }
+          var holders = (info && info.holders) || [];
+          var kept = [];
+          for (var i = 0; i < holders.length; i++) {
+            var h = holders[i]; var a = String(h.address || "").toLowerCase(); var tag = String(h.tag || "");
+            if (!a || burn[a] || /dead$/i.test(a)) continue;
+            if (tag && lpRe.test(tag)) continue;
+            var pct = Number(h.percent); if (!Number.isFinite(pct)) continue;
+            kept.push(pct * 100);
+          }
+          var top = kept.slice(0, 10);
+          if (top.length) {
+            out.counted = top.length;
+            out.pct = top.reduce(function(s,x){ return s+x; }, 0);
+            out.source = "goplus";
+            return out;
+          }
+        } else if (j) out.notes.push("holders:goplus_fail:" + j.code);
+      } catch (e) { out.notes.push("holders:goplus_err"); }
+    } else if (Number(chainId) === 57073) {
+      out.notes.push("holders:goplus_unsupported_chain");
+    }
+    if (Number(chainId) === 57073) {
+      try {
+        var tm = withTimeout(7000);
+        var metaR = await fetch("https://explorer.inkonchain.com/api/v2/tokens/" + token, { cache: "no-store", signal: tm.signal });
+        tm.clear();
+        var th = withTimeout(7000);
+        var holdR = await fetch("https://explorer.inkonchain.com/api/v2/tokens/" + token + "/holders", { cache: "no-store", signal: th.signal });
+        th.clear();
+        var meta = await metaR.json();
+        var holdJ = await holdR.json();
+        var supply = BigInt(String((meta && meta.total_supply) || "0"));
+        var items = (holdJ && holdJ.items) || [];
+        if (supply > 0n && items.length) {
+          var kept2 = [];
+          for (var ii = 0; ii < items.length; ii++) {
+            var it = items[ii];
+            var aa = String((it.address && it.address.hash) || "").toLowerCase();
+            if (!aa || burn[aa] || /dead$/i.test(aa)) continue;
+            var name = String((it.address && it.address.name) || "");
+            if (/pool|pair|liquidity|slipstream|uniswap|inkyswap/i.test(name)) continue;
+            var value = BigInt(String(it.value || "0"));
+            if (value <= 0n) continue;
+            kept2.push(Number((value * 1000000n) / supply) / 10000);
+            if (kept2.length >= 10) break;
+          }
+          if (kept2.length) {
+            out.counted = kept2.length;
+            out.pct = kept2.reduce(function(s,x){ return s+x; }, 0);
+            out.source = "ink-explorer";
+            return out;
+          }
+        }
+      } catch (e) { out.notes.push("holders:ink_err"); }
+    }
     try {
-      var r = await fetch("https://api.gopluslabs.io/api/v1/token_security/" + chainId + "?contract_addresses=" + String(addr).toLowerCase(), { cache: "no-store" });
-      var j = await r.json();
-      if (!j || Number(j.code) !== 1) return out;
-      var info = (j.result && (j.result[String(addr).toLowerCase()] || j.result[addr])) || null;
-      if (!info && j.result) { var ks = Object.keys(j.result); if (ks.length === 1) info = j.result[ks[0]]; }
-      var holders = (info && info.holders) || [];
-      var burn = { "0x0000000000000000000000000000000000000000":1, "0x000000000000000000000000000000000000dead":1 };
-      var kept = [];
-      for (var i = 0; i < holders.length; i++) {
-        var h = holders[i]; var a = String(h.address || "").toLowerCase(); var tag = String(h.tag || "");
-        if (!a || burn[a] || /dead$/i.test(a)) continue;
-        if (tag && /pancake|uniswap|sushiswap|aerodrome|baseswap|camelot|curve|velodrome|inkyswap|reservoir/i.test(tag)) continue;
-        var pct = Number(h.percent); if (!Number.isFinite(pct)) continue;
-        kept.push(pct * 100);
+      var list = (rpcs && rpcs.length) ? rpcs : [];
+      if (!list.length) {
+        try {
+          var ck = Object.keys(CHAINS || {});
+          for (var ci = 0; ci < ck.length; ci++) {
+            var cc = CHAINS[ck[ci]];
+            if (cc && cc.chainId === chainId && cc.rpcs) { list = cc.rpcs; break; }
+          }
+        } catch (e) {}
       }
-      var top = kept.slice(0, 10);
-      out.counted = top.length;
-      out.pct = top.reduce(function(s,x){ return s+x; }, 0);
-    } catch (e) {}
+      if (list.length) {
+        var supplyRaw = await call(list, token, "0x18160ddd");
+        if (supplyRaw && supplyRaw !== "0x") {
+          var supply2 = BigInt(supplyRaw);
+          var lp = {};
+          try {
+            var dxT = withTimeout(5000);
+            var dxR = await fetch("https://api.dexscreener.com/latest/dex/tokens/" + token, { cache: "no-store", signal: dxT.signal });
+            dxT.clear();
+            var dxJ = await dxR.json();
+            var pairs = (dxJ && dxJ.pairs) || [];
+            for (var pi = 0; pi < pairs.length && pi < 10; pi++) {
+              if (pairs[pi].pairAddress) lp[String(pairs[pi].pairAddress).toLowerCase()] = 1;
+            }
+          } catch (e) {}
+          var cands = {};
+          Object.keys(lp).forEach(function(a){ cands[a] = 1; });
+          var latestHex = await rpc(list, "eth_blockNumber", []);
+          if (latestHex) {
+            var latest = BigInt(latestHex);
+            var lookback = chainId === 56 ? 2000n : 40000n;
+            var chunk = chainId === 56 ? 50n : 1500n;
+            var from = latest > lookback ? latest - lookback : 0n;
+            var TRANSFER = "0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef";
+            var deadline = Date.now() + 12000;
+            for (var s = from; s <= latest && Date.now() < deadline; ) {
+              var eblk = s + chunk - 1n > latest ? latest : s + chunk - 1n;
+              try {
+                var logs = await rpc(list, "eth_getLogs", [{ fromBlock: "0x" + s.toString(16), toBlock: "0x" + eblk.toString(16), address: token, topics: [TRANSFER] }]);
+                if (logs && logs.length) {
+                  for (var li = 0; li < logs.length; li++) {
+                    var lg = logs[li];
+                    if (!lg.topics || lg.topics.length < 3) continue;
+                    cands[("0x" + String(lg.topics[1]).slice(-40)).toLowerCase()] = 1;
+                    cands[("0x" + String(lg.topics[2]).slice(-40)).toLowerCase()] = 1;
+                  }
+                }
+              } catch (e) {}
+              s = eblk + 1n;
+            }
+          }
+          delete cands["0x0000000000000000000000000000000000000000"];
+          var addrs = Object.keys(cands);
+          var bals = [];
+          for (var bi = 0; bi < addrs.length; bi++) {
+            var ha = addrs[bi];
+            if (burn[ha]) continue;
+            try {
+              var rawB = await call(list, token, "0x70a08231" + ha.replace(/^0x/, "").padStart(64, "0"));
+              if (!rawB || rawB === "0x") continue;
+              var bal = BigInt(rawB);
+              if (bal > 0n) bals.push({ addr: ha, bal: bal });
+            } catch (e) {}
+          }
+          bals.sort(function(a,b){ return a.bal < b.bal ? 1 : -1; });
+          for (var ti = 0; ti < Math.min(15, bals.length); ti++) {
+            if (lp[bals[ti].addr]) continue;
+            try {
+              var t0 = await call(list, bals[ti].addr, "0x0dfe1681");
+              var t1 = await call(list, bals[ti].addr, "0xd21220a7");
+              if (t0 && t0 !== "0x" && t0.length >= 66 && t1 && t1 !== "0x" && t1.length >= 66) lp[bals[ti].addr] = 1;
+            } catch (e) {}
+          }
+          var kept3 = [];
+          for (var ki = 0; ki < bals.length; ki++) {
+            if (lp[bals[ki].addr] || burn[bals[ki].addr]) continue;
+            kept3.push(Number((bals[ki].bal * 1000000n) / supply2) / 10000);
+            if (kept3.length >= 10) break;
+          }
+          if (kept3.length) {
+            out.counted = kept3.length;
+            out.pct = kept3.reduce(function(s,x){ return s+x; }, 0);
+            out.source = "chain";
+            return out;
+          }
+        }
+      }
+    } catch (e) { out.notes.push("holders:chain_err"); }
     return out;
   }
   async function isUnrenouncedToken(chainId, addr, rpcs) {
@@ -835,20 +998,29 @@
   }
   async function isBlockedToken(chainId, addr, rpcs) {
     var sec = await getTokenSecurityLive(chainId, addr, rpcs);
-    if (!sec.holderConcentrated) {
+    if (!sec.holderConcentrated && sec.holderTop10Pct == null && !sec.holderUnconfirmed) {
       try {
         var limH = (Number(chainId) === 57073) ? HOLDER_TOP10_LIMIT_INK : HOLDER_TOP10_LIMIT;
-        var hh = await fetchTop10HolderPctLive(chainId, addr);
+        var hh = await fetchTop10HolderPctLive(chainId, addr, rpcs);
+        if (hh.notes && hh.notes.length) sec.notes = (sec.notes || []).concat(hh.notes);
         if (hh.pct != null && hh.counted > 0) {
           sec.holderTop10Pct = hh.pct;
+          sec.notes.push('holders:top10=' + hh.pct.toFixed(2) + '%/' + limH + '%@' + (hh.source || '?'));
           if (hh.pct > limH) { sec.holderConcentrated = true; sec.notes.push('holders:concentrated'); }
+        } else {
+          sec.holderUnconfirmed = true;
+          sec.notes.push('holders:unconfirmed_fail_closed');
         }
-      } catch (e) {}
+      } catch (e) {
+        sec.holderUnconfirmed = true;
+        sec.notes.push('holders:err_fail_closed');
+      }
     }
     if (sec.honeypot) return { blocked: true, reason: 'honeypot', security: sec };
     if (sec.unrenouncedConfirmed && sec.unrenounced) return { blocked: true, reason: 'unrenounced', security: sec };
     if (sec.highTax) return { blocked: true, reason: 'high_tax', security: sec };
     if (sec.holderConcentrated) return { blocked: true, reason: 'holder_concentration', security: sec };
+    if (sec.holderUnconfirmed) return { blocked: true, reason: 'holder_unconfirmed', security: sec };
     if (!sec.taxConfirmed || !sec.honeypotConfirmed) return { blocked: true, reason: 'security_unconfirmed', security: sec };
     return { blocked: false, reason: null, security: sec };
   }
