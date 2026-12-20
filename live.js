@@ -9,7 +9,7 @@
   var FIRST_ADDR_DELTA = 20;
   var SECOND_ADDR_DELTA = 60;
   var STORAGE_VER = 'v4-shelf-bust';
-  var BUILD_ID = 'hp26-holders-20261220';
+  var BUILD_ID = 'hp27-holders-fullscan-20261220';
   var COL_MAX = 10;
   var CHAINS = {
     BTC: { label: 'Bitcoin 主网', voice: 'BTC异动', unit: 'sat/vB' },
@@ -838,7 +838,33 @@
         }
       } catch (e) { out.notes.push("holders:ink_err"); }
     }
-    try {
+    var sleep = function (ms) { return new Promise(function (res) { setTimeout(res, ms); }); };
+    async function rpcOnceW(url, method, params, ms) {
+      var t = withTimeout(ms || 12000);
+      try {
+        var res = await fetch(url, { method: 'POST', signal: t.signal, headers: { 'content-type': 'application/json' }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: method, params: params }) });
+        var txt = await res.text();
+        var j = null; try { j = JSON.parse(txt); } catch (e) { return { ok: false, err: 'nonjson' }; }
+        if (!j || j.error) return { ok: false, err: JSON.stringify((j && j.error) || 'no_result').slice(0, 160) };
+        return { ok: true, result: j.result };
+      } catch (e) { return { ok: false, err: String(e && e.message || e).slice(0, 120) }; }
+      finally { t.clear(); }
+    }
+    async function rpcAnyW(urls, method, params, deadline, attempts) {
+      attempts = attempts || 3;
+      var last = '';
+      for (var a = 0; a < attempts; a++) {
+        for (var i = 0; i < urls.length; i++) {
+          if (Date.now() > deadline) return { ok: false, err: 'deadline' };
+          var r = await rpcOnceW(urls[i], method, params, 12000);
+          if (r.ok) return r;
+          last = r.err;
+        }
+        await sleep(900 * (a + 1));
+      }
+      return { ok: false, err: last };
+    }
+    function chainRpcs() {
       var list = (rpcs && rpcs.length) ? rpcs : [];
       if (!list.length) {
         try {
@@ -849,84 +875,316 @@
           }
         } catch (e) {}
       }
-      if (list.length) {
-        var supplyRaw = await call(list, token, "0x18160ddd");
-        if (supplyRaw && supplyRaw !== "0x") {
-          var supply2 = BigInt(supplyRaw);
-          var lp = {};
+      return list;
+    }
+    async function callW(urls, to, data) {
+      var r = await rpcAnyW(urls, 'eth_call', [{ to: to, data: data }, 'latest'], Date.now() + 10000, 2);
+      return r.ok ? r.result : null;
+    }
+    async function supplyW(urls) {
+      var raw = await callW(urls, token, '0x18160ddd');
+      if (!raw || raw === '0x') return null;
+      try { var v = BigInt(raw); return v > 0n ? v : null; } catch (e) { return null; }
+    }
+    async function dexPairsW() {
+      var out2 = [];
+      try {
+        var t = withTimeout(5000);
+        var r = await fetch('https://api.dexscreener.com/latest/dex/tokens/' + token, { cache: 'no-store', signal: t.signal });
+        t.clear();
+        var j = await r.json();
+        var pairs = (j && j.pairs) || [];
+        for (var i = 0; i < pairs.length && i < 10; i++) if (pairs[i] && pairs[i].pairAddress) out2.push(String(pairs[i].pairAddress).toLowerCase());
+      } catch (e) {}
+      return out2;
+    }
+    async function isPoolW(urls, a) {
+      try {
+        var t0 = await callW(urls, a, '0x0dfe1681');
+        var t1 = await callW(urls, a, '0xd21220a7');
+        return !!(t0 && t0 !== '0x' && t0.length >= 66 && t1 && t1 !== '0x' && t1.length >= 66);
+      } catch (e) { return false; }
+    }
+    function padW(a) { return String(a).replace(/^0x/, '').padStart(64, '0'); }
+    var BSC_BAL_RPCS = ['https://bsc.api.pocket.network'];
+
+    // NodeReal top holders (BSC, keyless public endpoint).
+    if (Number(chainId) === 56) {
+      try {
+        var details = null;
+        for (var na = 0; na < 2 && !details; na++) {
           try {
-            var dxT = withTimeout(5000);
-            var dxR = await fetch("https://api.dexscreener.com/latest/dex/tokens/" + token, { cache: "no-store", signal: dxT.signal });
-            dxT.clear();
-            var dxJ = await dxR.json();
-            var pairs = (dxJ && dxJ.pairs) || [];
-            for (var pi = 0; pi < pairs.length && pi < 10; pi++) {
-              if (pairs[pi].pairAddress) lp[String(pairs[pi].pairAddress).toLowerCase()] = 1;
+            var tn = withTimeout(9000);
+            var nr = await fetch('https://bsc-mainnet.nodereal.io/v1/64a9df0874fb4a93b9d0a3849de012d3', { method: 'POST', signal: tn.signal, headers: { 'content-type': 'application/json' }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'nr_getTokenHolders', params: [token, '0x1e', '', '0x1e'] }) });
+            tn.clear();
+            var nj = await nr.json().catch(function () { return null; });
+            if (nj && nj.result && Array.isArray(nj.result.details) && nj.result.details.length) { details = nj.result.details; break; }
+            out.notes.push('holders:nodereal_fail:' + ((nj && nj.error && (nj.error.code || nj.error.message)) || nr.status));
+          } catch (e) { out.notes.push('holders:nodereal_err'); }
+          await sleep(800);
+        }
+        if (details) {
+          var nrp = chainRpcs().concat(BSC_BAL_RPCS);
+          var nsup = await supplyW(nrp);
+          if (nsup) {
+            var nlp = {};
+            (await dexPairsW()).forEach(function (a) { nlp[a] = 1; });
+            var nrows = [];
+            for (var di = 0; di < details.length; di++) {
+              var da = String(details[di].accountAddress || '').toLowerCase();
+              if (!da) continue;
+              var db = 0n; try { db = BigInt(String(details[di].tokenBalance || '0x0')); } catch (e) { continue; }
+              if (db <= 0n) continue;
+              nrows.push({ addr: da, pct: Number((db * 1000000n) / nsup) / 10000 });
             }
-          } catch (e) {}
-          var cands = {};
-          Object.keys(lp).forEach(function(a){ cands[a] = 1; });
-          var latestHex = await rpc(list, "eth_blockNumber", []);
-          if (latestHex) {
-            var latest = BigInt(latestHex);
-            var lookback = chainId === 56 ? 2000n : 40000n;
-            var chunk = chainId === 56 ? 50n : 1500n;
-            var from = latest > lookback ? latest - lookback : 0n;
-            var TRANSFER = "0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef";
-            var deadline = Date.now() + 12000;
-            for (var s = from; s <= latest && Date.now() < deadline; ) {
-              var eblk = s + chunk - 1n > latest ? latest : s + chunk - 1n;
-              try {
-                var logs = await rpc(list, "eth_getLogs", [{ fromBlock: "0x" + s.toString(16), toBlock: "0x" + eblk.toString(16), address: token, topics: [TRANSFER] }]);
-                if (logs && logs.length) {
-                  for (var li = 0; li < logs.length; li++) {
-                    var lg = logs[li];
-                    if (!lg.topics || lg.topics.length < 3) continue;
-                    cands[("0x" + String(lg.topics[1]).slice(-40)).toLowerCase()] = 1;
-                    cands[("0x" + String(lg.topics[2]).slice(-40)).toLowerCase()] = 1;
-                  }
-                }
-              } catch (e) {}
-              s = eblk + 1n;
+            nrows.sort(function (x, y) { return y.pct - x.pct; });
+            var nkept = [];
+            for (var ri = 0; ri < nrows.length; ri++) {
+              var row = nrows[ri];
+              if (burn[row.addr] || /dead$/i.test(row.addr)) continue;
+              if (!nlp[row.addr] && (await isPoolW(nrp, row.addr))) nlp[row.addr] = 1;
+              if (nlp[row.addr]) continue;
+              nkept.push(row.pct);
+              if (nkept.length >= 10) break;
             }
+            if (nkept.length) {
+              out.counted = nkept.length;
+              out.pct = nkept.reduce(function (s2, x) { return s2 + x; }, 0);
+              out.source = 'nodereal';
+              out.complete = true; out.incomplete = false;
+              return out;
+            }
+            out.notes.push('holders:nodereal_empty');
+          } else out.notes.push('holders:nodereal_supply_fail');
+        }
+      } catch (e) { out.notes.push('holders:nodereal_err'); }
+    }
+
+    // Binplorer top holders (BSC, public freekey).
+    if (Number(chainId) === 56) {
+      try {
+        var bj = null;
+        for (var ba = 0; ba < 3 && !bj; ba++) {
+          try {
+            var tb = withTimeout(8000);
+            var br = await fetch('https://api.binplorer.com/getTopTokenHolders/' + token + '?apiKey=freekey&limit=30', { cache: 'no-store', signal: tb.signal });
+            tb.clear();
+            var bjj = await br.json().catch(function () { return null; });
+            if (bjj && Array.isArray(bjj.holders) && bjj.holders.length) { bj = bjj; break; }
+            if (bjj && bjj.error && Number(bjj.error.code) === 150) { out.notes.push('holders:binplorer_not_token'); break; }
+            out.notes.push('holders:binplorer_fail:' + ((bjj && bjj.error && bjj.error.code) || br.status || 'err'));
+          } catch (e) { out.notes.push('holders:binplorer_err'); }
+          await sleep(700 * (ba + 1));
+        }
+        if (bj) {
+          var brp = chainRpcs().concat(BSC_BAL_RPCS);
+          var bsup = await supplyW(brp);
+          var blp = {};
+          (await dexPairsW()).forEach(function (a) { blp[a] = 1; });
+          var brows = [];
+          for (var hi = 0; hi < bj.holders.length; hi++) {
+            var h = bj.holders[hi];
+            var ha2 = String(h.address || '').toLowerCase();
+            if (!ha2) continue;
+            var hp = null;
+            if (bsup && h.rawBalance != null) { try { hp = Number((BigInt(String(h.rawBalance)) * 1000000n) / bsup) / 10000; } catch (e) { hp = null; } }
+            if (hp == null) hp = Number(h.share);
+            if (!Number.isFinite(hp)) continue;
+            brows.push({ addr: ha2, pct: hp });
           }
-          delete cands["0x0000000000000000000000000000000000000000"];
-          var addrs = Object.keys(cands);
-          var bals = [];
-          for (var bi = 0; bi < addrs.length; bi++) {
-            var ha = addrs[bi];
-            if (burn[ha]) continue;
-            try {
-              var rawB = await call(list, token, "0x70a08231" + ha.replace(/^0x/, "").padStart(64, "0"));
-              if (!rawB || rawB === "0x") continue;
-              var bal = BigInt(rawB);
-              if (bal > 0n) bals.push({ addr: ha, bal: bal });
-            } catch (e) {}
+          brows.sort(function (x, y) { return y.pct - x.pct; });
+          var bkept = [];
+          for (var bi2 = 0; bi2 < brows.length; bi2++) {
+            var brow = brows[bi2];
+            if (burn[brow.addr] || /dead$/i.test(brow.addr)) continue;
+            if (!blp[brow.addr] && (await isPoolW(brp, brow.addr))) blp[brow.addr] = 1;
+            if (blp[brow.addr]) continue;
+            bkept.push(brow.pct);
+            if (bkept.length >= 10) break;
           }
-          bals.sort(function(a,b){ return a.bal < b.bal ? 1 : -1; });
-          for (var ti = 0; ti < Math.min(15, bals.length); ti++) {
-            if (lp[bals[ti].addr]) continue;
-            try {
-              var t0 = await call(list, bals[ti].addr, "0x0dfe1681");
-              var t1 = await call(list, bals[ti].addr, "0xd21220a7");
-              if (t0 && t0 !== "0x" && t0.length >= 66 && t1 && t1 !== "0x" && t1.length >= 66) lp[bals[ti].addr] = 1;
-            } catch (e) {}
-          }
-          var kept3 = [];
-          for (var ki = 0; ki < bals.length; ki++) {
-            if (lp[bals[ki].addr] || burn[bals[ki].addr]) continue;
-            kept3.push(Number((bals[ki].bal * 1000000n) / supply2) / 10000);
-            if (kept3.length >= 10) break;
-          }
-          if (kept3.length) {
-            out.counted = kept3.length;
-            out.pct = kept3.reduce(function(s,x){ return s+x; }, 0);
-            out.source = "chain";
+          if (bkept.length) {
+            out.counted = bkept.length;
+            out.pct = bkept.reduce(function (s2, x) { return s2 + x; }, 0);
+            out.source = 'binplorer';
+            out.complete = true; out.incomplete = false;
             return out;
           }
+          out.notes.push('holders:binplorer_empty');
+        }
+      } catch (e) { out.notes.push('holders:binplorer_err'); }
+    }
+
+    // On-chain full-history Transfer scan (creation -> latest), same rules as the server.
+    // complete only if every range was read, balances were read, and rebuilt balances add up to totalSupply.
+    try {
+      var HIST_LOG = {
+        1: ['https://eth.api.pocket.network'],
+        56: ['https://bsc.api.pocket.network'],
+        8453: ['https://base.gateway.tenderly.co', 'https://base-rpc.publicnode.com', 'https://base.api.pocket.network'],
+        57073: ['https://ink.drpc.org', 'https://rpc-gel.inkonchain.com', 'https://ink-rpc.publicnode.com'],
+        196: ['https://rpc.xlayer.tech', 'https://xlayerrpc.okx.com']
+      };
+      var HIST_STATE = {
+        8453: ['https://base.gateway.tenderly.co', 'https://base.api.pocket.network'],
+        56: ['https://bsc.api.pocket.network', 'https://bsc-mainnet.public.blastapi.io', 'https://api.zan.top/bsc-mainnet']
+      };
+      var live = chainRpcs();
+      var hist = HIST_LOG[Number(chainId)] || live;
+      if (!hist.length) { out.notes.push('holders:rpc_missing'); out.incomplete = true; return out; }
+      var deadline = Date.now() + (Number(chainId) === 56 ? 100000 : 70000);
+      var supply = await supplyW(live.length ? live : hist);
+      if (!supply) { out.notes.push('holders:supply_fail'); out.incomplete = true; return out; }
+      var bnr = await rpcAnyW(hist, 'eth_blockNumber', [], deadline);
+      if (!bnr.ok) { out.notes.push('holders:blocknum_fail'); out.incomplete = true; return out; }
+      var latest = BigInt(bnr.result);
+      var stateRpcs = (HIST_STATE[Number(chainId)] || []).concat(hist).filter(function (u, i, arr) { return arr.indexOf(u) === i; });
+      // creation block: binary search on historical eth_getCode
+      var created = null;
+      var first = await rpcAnyW(stateRpcs, 'eth_getCode', [token, '0x' + latest.toString(16)], deadline);
+      if (first.ok) {
+        var lo = 1n, hi = latest, okSearch = true;
+        while (lo < hi) {
+          var mid = (lo + hi) / 2n;
+          var rc = await rpcAnyW(stateRpcs, 'eth_getCode', [token, '0x' + mid.toString(16)], deadline);
+          if (!rc.ok) { okSearch = false; break; }
+          if (rc.result && rc.result !== '0x') hi = mid; else lo = mid + 1n;
+        }
+        if (okSearch) created = lo;
+      }
+      if (created == null) { out.notes.push('holders:creation_fail'); out.incomplete = true; return out; }
+      var lp = {};
+      (await dexPairsW()).forEach(function (a) { lp[a] = 1; });
+      var cands = {};
+      Object.keys(lp).forEach(function (a) { cands[a] = 1; });
+      var recon = {};
+      var ZERO = '0x0000000000000000000000000000000000000000';
+      var TRANSFER = '0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef';
+      var chunk = Number(chainId) === 56 ? 5000n : 10000n;
+      var ranges = [];
+      for (var s0 = created; s0 <= latest; s0 += chunk) ranges.push([s0, s0 + chunk - 1n > latest ? latest : s0 + chunk - 1n]);
+      var logsN = 0, failedChunks = 0, chunks = 0, scannedAll = true;
+      async function fetchRange(s1, e1) {
+        for (var a = 0; a < 5; a++) {
+          var lastErr = '', resized = null;
+          for (var ui = 0; ui < hist.length; ui++) {
+            if (Date.now() > deadline) return null;
+            var r = await rpcOnceW(hist[ui], 'eth_getLogs', [{ fromBlock: '0x' + s1.toString(16), toBlock: '0x' + e1.toString(16), address: token, topics: [TRANSFER] }], 15000);
+            if (r.ok) return Array.isArray(r.result) ? r.result : [];
+            lastErr = r.err || '';
+            var m = /maximum (\d+)/i.exec(lastErr) || /up to a (\d+) bloc/i.exec(lastErr);
+            if (m && BigInt(m[1]) >= 1n && BigInt(m[1]) < e1 - s1 + 1n) { resized = BigInt(m[1]); break; }
+            if (/range|too large|more than|limit exceeded/i.test(lastErr) && !/rate/i.test(lastErr) && e1 - s1 + 1n > 100n) { resized = (e1 - s1 + 1n) / 2n; break; }
+          }
+          if (resized) return { resize: resized };
+          await sleep(1200 * (a + 1));
+        }
+        return null;
+      }
+      async function scanRange(s1, e1, depth) {
+        var res = await fetchRange(s1, e1);
+        if (res && !Array.isArray(res) && res.resize) {
+          if (depth > 12) { chunks++; failedChunks++; return; }
+          var step = res.resize;
+          for (var x = s1; x <= e1; x += step) {
+            if (Date.now() > deadline) { scannedAll = false; return; }
+            await scanRange(x, x + step - 1n > e1 ? e1 : x + step - 1n, depth + 1);
+          }
+          return;
+        }
+        chunks++;
+        if (!res) { failedChunks++; return; }
+        logsN += res.length;
+        for (var li = 0; li < res.length; li++) {
+          var lg = res[li];
+          if (!lg.topics || lg.topics.length < 3) continue;
+          var lf = ('0x' + String(lg.topics[1]).slice(-40)).toLowerCase();
+          var lt = ('0x' + String(lg.topics[2]).slice(-40)).toLowerCase();
+          cands[lf] = 1; cands[lt] = 1;
+          var lv = 0n;
+          try { lv = lg.data && lg.data !== '0x' ? BigInt(lg.data) : 0n; } catch (e) { lv = 0n; }
+          if (lf !== ZERO) recon[lf] = (recon[lf] || 0n) - lv;
+          if (lt !== ZERO) recon[lt] = (recon[lt] || 0n) + lv;
         }
       }
-    } catch (e) { out.notes.push("holders:chain_err"); }
+      var nextRange = 0;
+      async function worker() {
+        while (nextRange < ranges.length) {
+          if (Date.now() > deadline) { scannedAll = false; return; }
+          var idx = nextRange++;
+          await scanRange(ranges[idx][0], ranges[idx][1], 0);
+        }
+      }
+      await Promise.all([worker(), worker(), worker(), worker()]);
+      var covered = scannedAll && failedChunks === 0;
+      out.notes.push('holders:chain_scan from=' + created + ' chunks=' + chunks + ' failed=' + failedChunks + ' logs=' + logsN + ' cands=' + Object.keys(cands).length + (covered ? ' complete' : ' partial'));
+      var balRpcs = live.concat(hist).filter(function (u, i, arr) { return arr.indexOf(u) === i; });
+      var ranked = Object.keys(recon).filter(function (a) { return recon[a] > 0n && !burn[a]; }).sort(function (x, y) { return recon[x] < recon[y] ? 1 : -1; });
+      var leaders = Object.keys(lp).concat(ranked.slice(0, 60)).filter(function (u, i, arr) { return arr.indexOf(u) === i; });
+      var bals = [];
+      var balFails = 0;
+      async function batchBalances(url, holders) {
+        var t = withTimeout(15000);
+        try {
+          var res = await fetch(url, { method: 'POST', signal: t.signal, headers: { 'content-type': 'application/json' }, body: JSON.stringify(holders.map(function (hh, i) { return { jsonrpc: '2.0', id: i, method: 'eth_call', params: [{ to: token, data: '0x70a08231' + padW(hh) }, 'latest'] }; })) });
+          var j = JSON.parse(await res.text());
+          if (!Array.isArray(j)) return null;
+          var o = new Array(holders.length).fill(undefined);
+          for (var k = 0; k < j.length; k++) {
+            var item = j[k];
+            if (!item || item.error || typeof item.id !== 'number') continue;
+            try { o[item.id] = item.result && item.result !== '0x' ? BigInt(item.result) : 0n; } catch (e) {}
+          }
+          return o;
+        } catch (e) { return null; } finally { t.clear(); }
+      }
+      for (var i0 = 0; i0 < leaders.length; i0 += 40) {
+        var batch = leaders.slice(i0, i0 + 40);
+        var got = null;
+        for (var bu = 0; bu < balRpcs.length; bu++) {
+          got = await batchBalances(balRpcs[bu], batch);
+          if (got && got.some(function (x) { return x !== undefined; })) break;
+          got = null;
+        }
+        for (var k2 = 0; k2 < batch.length; k2++) {
+          var bal = got ? got[k2] : undefined;
+          if (bal === undefined) {
+            var rb = await rpcAnyW(balRpcs, 'eth_call', [{ to: token, data: '0x70a08231' + padW(batch[k2]) }, 'latest'], Date.now() + 12000, 2);
+            if (rb.ok) { try { bal = rb.result && rb.result !== '0x' ? BigInt(rb.result) : 0n; } catch (e) { bal = undefined; } }
+          }
+          if (bal === undefined) { balFails++; continue; }
+          if (bal > 0n) bals.push({ addr: batch[k2], bal: bal });
+        }
+      }
+      out.notes.push('holders:candidates=' + Object.keys(cands).length + ' leaders_checked=' + leaders.length);
+      bals.sort(function (a, b) { return a.bal < b.bal ? 1 : -1; });
+      for (var ti = 0; ti < Math.min(15, bals.length); ti++) {
+        if (lp[bals[ti].addr]) continue;
+        if (await isPoolW(balRpcs, bals[ti].addr)) lp[bals[ti].addr] = 1;
+      }
+      var kept3 = [];
+      for (var ki = 0; ki < bals.length; ki++) {
+        var rw = bals[ki];
+        if (burn[rw.addr] || /dead$/i.test(rw.addr) || lp[rw.addr]) continue;
+        var pc = Number((rw.bal * 1000000n) / supply) / 10000;
+        if (!Number.isFinite(pc) || pc <= 0) continue;
+        kept3.push(pc);
+        if (kept3.length >= 10) break;
+      }
+      if (balFails > 0) out.notes.push('holders:balance_fail=' + balFails);
+      var reconSum = 0n;
+      Object.keys(recon).forEach(function (a) { if (recon[a] > 0n) reconSum += recon[a]; });
+      var reconDiff = reconSum > supply ? reconSum - supply : supply - reconSum;
+      var supplyMismatch = covered && reconDiff * 200n > supply;
+      if (supplyMismatch) out.notes.push('holders:recon_supply_mismatch=' + (Number((reconSum * 10000n) / supply) / 100).toFixed(2) + '%');
+      if (!kept3.length) { out.notes.push('holders:chain_empty'); out.incomplete = true; return out; }
+      out.counted = kept3.length;
+      out.pct = kept3.reduce(function (s2, x) { return s2 + x; }, 0);
+      out.source = 'chain';
+      out.complete = covered && balFails === 0 && !supplyMismatch;
+      out.incomplete = !out.complete;
+      return out;
+    } catch (e) { out.notes.push('holders:chain_err'); }
+    out.incomplete = true;
     return out;
   }
   async function isUnrenouncedToken(chainId, addr, rpcs) {
@@ -1007,6 +1265,11 @@
           sec.holderTop10Pct = hh.pct;
           sec.notes.push('holders:top10=' + hh.pct.toFixed(2) + '%/' + limH + '%@' + (hh.source || '?'));
           if (hh.pct > limH) { sec.holderConcentrated = true; sec.notes.push('holders:concentrated'); }
+          else if (hh.incomplete) {
+            // Partial scan can miss early whales: a low value is not proof of "not concentrated".
+            sec.holderUnconfirmed = true;
+            sec.notes.push('holders:incomplete_below_limit_fail_closed');
+          }
         } else {
           sec.holderUnconfirmed = true;
           sec.notes.push('holders:unconfirmed_fail_closed');
