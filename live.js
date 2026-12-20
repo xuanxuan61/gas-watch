@@ -1753,8 +1753,9 @@
   var MIN_SANE_PRICE_USD = 1e-12;
   var MAX_SANE_MOVE_PCT = 1000;
   var MAX_PRICE_MISMATCH_RATIO = 3;
-  var FIRST_ADDR_DELTA_NFT_EARLY = 10;
-  var NFT_EARLY_PROGRESS_PCT = 50;
+  var FIRST_ADDR_DELTA_NFT = 10;
+  var SECOND_ADDR_DELTA_NFT = 40;
+  var SECOND_ADDR_DELTA_NFT_INK = 30;
   var HOLDER_TOP10_LIMIT = 33;
   var HOLDER_TOP10_LIMIT_INK = 35;
   async function fetchTokenMarket(chainId, tokenAddr) {
@@ -1927,7 +1928,7 @@
   }
 
   // NFT / OTHER / BTC: discovery check silent; next 5 checks +30 new addrs → 1st; then next 5 +100 new → 2nd
-  function evalParticipantAlerts(proj) {
+  function evalParticipantAlerts(proj, chain) {
     var out = [];
     if (proj.dropped) return out;
     if (!proj.discovered) {
@@ -1940,7 +1941,7 @@
       proj.checksAfterDiscover++;
       var newSince = countNewSince(proj.seenAddrs, proj.baselineAddrs);
       var total = Object.keys(proj.seenAddrs).length;
-      var needAddr = FIRST_ADDR_DELTA; if (proj.kind === "NFT") { var progN = nftProgressPct(proj.maxSupply, proj.totalSupply); if (progN != null && progN < NFT_EARLY_PROGRESS_PCT) needAddr = FIRST_ADDR_DELTA_NFT_EARLY; } if (newSince >= needAddr) {
+      var needAddr = (proj.kind === "NFT") ? FIRST_ADDR_DELTA_NFT : FIRST_ADDR_DELTA; if (newSince >= needAddr) {
         proj.firstAlert = {
           t: Date.now(),
           uniqueCount: total,
@@ -1950,7 +1951,7 @@
         proj.checksAfterFirst = 0;
         out.push({
           n: 1,
-          reason: '首次归因后 ' + proj.checksAfterDiscover + ' 次检测内新增唯一地址 ' + newSince + ' 个（阈值 ≥' + FIRST_ADDR_DELTA + '），当前累计 ' + total + ' 个唯一地址'
+          reason: '首次归因后 ' + proj.checksAfterDiscover + ' 次检测内新增唯一地址 ' + newSince + ' 个（阈值 ≥' + needAddr + '），当前累计 ' + total + ' 个唯一地址'
         });
       } else if (proj.checksAfterDiscover >= CHECK_WINDOW) {
         proj.dropped = true;
@@ -1958,13 +1959,15 @@
     } else if (!proj.secondAlert && !proj.secondWindowClosed) {
       proj.checksAfterFirst++;
       var new2 = countNewSince(proj.seenAddrs, proj.firstAlert.addrs || {});
+      var secondNeed = SECOND_ADDR_DELTA;
+      if (proj.kind === 'NFT') secondNeed = (String(chain || '').toUpperCase() === 'INK' || Number(chain) === 57073) ? SECOND_ADDR_DELTA_NFT_INK : SECOND_ADDR_DELTA_NFT;
       if (proj.checksAfterFirst > CHECK_WINDOW) {
         proj.secondWindowClosed = true;
-      } else if (new2 >= SECOND_ADDR_DELTA) {
+      } else if (new2 >= secondNeed) {
         proj.secondAlert = { t: Date.now(), uniqueCount: Object.keys(proj.seenAddrs).length, newSinceFirst: new2 };
         out.push({
           n: 2,
-          reason: '第一次报警后 ' + proj.checksAfterFirst + ' 次检测内又新增唯一地址 ' + new2 + ' 个（阈值 ≥' + SECOND_ADDR_DELTA + '），重点关注'
+          reason: '第一次报警后 ' + proj.checksAfterFirst + ' 次检测内又新增唯一地址 ' + new2 + ' 个（阈值 ≥' + secondNeed + '），重点关注'
         });
       }
       // second window can expire without second alert; keep first alert visible
@@ -2424,7 +2427,7 @@
         if (kind === 'NFT' && (function(){ var mx=id.maxSupply, md=id.totalSupply; if((mx==null||md==null)&&proj&&proj.supply){ var ps=parseSupplyText(proj.supply); if(mx==null) mx=ps.max; if(md==null) md=ps.minted; } if(proj&&proj.supply&&/进度\s*100\s*%/.test(proj.supply)) return 'full'; return nftMintability(mx, md); })() !== 'mintable') {
           proj.nftMintStatus = (function(){ var mx=id.maxSupply, md=id.totalSupply; if((mx==null||md==null)&&proj&&proj.supply){ var ps=parseSupplyText(proj.supply); if(mx==null) mx=ps.max; if(md==null) md=ps.minted; } if(proj&&proj.supply&&/进度\s*100\s*%/.test(proj.supply)) return 'full'; return nftMintability(mx, md); })();
         } else {
-          var hits = evalParticipantAlerts(proj);
+          var hits = evalParticipantAlerts(proj, k);
           for (var hi = 0; hi < hits.length; hi++) pushAlert(k, proj, hits[hi].n, hits[hi].reason);
         }
       }
@@ -2436,7 +2439,7 @@
       if (seen[key]) return; // already evaluated above
       if (!p.discovered) return;
       if (p.kind === 'NFT' && (function(){ var mx=p.maxSupply, md=p.totalSupply; if((mx==null||md==null)&&p.supply){ var ps=parseSupplyText(p.supply); if(mx==null) mx=ps.max; if(md==null) md=ps.minted; } if(p.supply&&/进度\s*100\s*%/.test(p.supply)) return 'full'; return nftMintability(mx, md); })() !== 'mintable') return;
-      var hits2 = evalParticipantAlerts(p);
+      var hits2 = evalParticipantAlerts(p, k);
       for (var h2 = 0; h2 < hits2.length; h2++) pushAlert(k, p, hits2[h2].n, hits2[h2].reason);
     });
     // Tracked TOKEN: price every round even if not in this round's candidates (match server)
@@ -2523,14 +2526,14 @@
         proj.priceUnknown = true;
         proj.priceBootstrapped = true;
       } else {
-        var hits = evalParticipantAlerts(proj);
+        var hits = evalParticipantAlerts(proj, k);
         for (var hi = 0; hi < hits.length; hi++) pushAlert(k, proj, hits[hi].n, hits[hi].reason);
       }
     }
     Object.keys(tr.projects).forEach(function (key) {
       var p = tr.projects[key];
       if (p.dropped || p.kind === 'TOKEN' || seen[key] || !p.discovered) return;
-      var hits2 = evalParticipantAlerts(p);
+      var hits2 = evalParticipantAlerts(p, k);
       for (var h2 = 0; h2 < hits2.length; h2++) pushAlert(k, p, hits2[h2].n, hits2[h2].reason);
     });
     pruneDropped(tr);
@@ -2652,13 +2655,13 @@
           summary: 'BTC 按相似铭文/符文交易聚类；单个地址反复操作只计一次。BRC-20 网站链到 UniSat 公开 ticker 页（由链上 tick 生成，非编造）。'
         });
         mergeSeen(proj, cl.participants);
-        var hits = evalParticipantAlerts(proj);
+        var hits = evalParticipantAlerts(proj, 'BTC');
         for (var hi = 0; hi < hits.length; hi++) pushAlert('BTC', proj, hits[hi].n, hits[hi].reason);
       });
       Object.keys(tr.projects).forEach(function (key) {
         var p = tr.projects[key];
         if (p.dropped || seen[key] || !p.discovered) return;
-        var hits2 = evalParticipantAlerts(p);
+        var hits2 = evalParticipantAlerts(p, 'BTC');
         for (var h2 = 0; h2 < hits2.length; h2++) pushAlert('BTC', p, hits2[h2].n, hits2[h2].reason);
       });
       pruneDropped(tr);
