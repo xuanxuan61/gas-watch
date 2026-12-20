@@ -1754,7 +1754,7 @@
   var MAX_SANE_MOVE_PCT = 1000;
   var MAX_PRICE_MISMATCH_RATIO = 3;
   var FIRST_ADDR_DELTA_NFT_EARLY = 8;
-  var NFT_EARLY_PROGRESS_PCT = 70;
+  var NFT_EARLY_PROGRESS_PCT = 50;
   var HOLDER_TOP10_LIMIT = 33;
   var HOLDER_TOP10_LIMIT_INK = 35;
   async function fetchTokenMarket(chainId, tokenAddr) {
