@@ -1277,7 +1277,7 @@ export async function runOnce(opts = {}) {
   async function processInk() {
     if (!readings.INK) return;
     const hist = history.INK.map((h) => h.gas);
-    let spike = detectSpike(readings.INK.gas, hist, { minAbs: 0.005, ratio: 1.8, absDelta: 0.008, minSamples: 4 });
+    let spike = detectSpike(readings.INK.gas, hist, { minAbs: 0.0012, ratio: 1.5, absDelta: 0.0003, minSamples: 4 });
     spike = applyUtilSpike(spike, readings.INK, history.INK, { utilHigh: 0.7, utilRatio: 1.8, utilMin: 0.45 });
     let attribution = null;
     spike = projectSpike("INK", spike);
