@@ -17,12 +17,13 @@
     XLAYER: { label: 'OKB 主网（X Layer）', voice: 'OKB异动', unit: 'gwei', rpcs: ['https://rpc.xlayer.tech', 'https://xlayerrpc.okx.com'], explorer: 'https://www.okx.com/web3/explorer/xlayer/address/', chainId: 196, scan: 30 },
     BASE: { label: 'Base 主网', voice: 'Base异动', unit: 'gwei', rpcs: ['https://base-rpc.publicnode.com', 'https://mainnet.base.org', 'https://base.drpc.org'], explorer: 'https://basescan.org/address/', chainId: 8453, scan: 15 },
     SOL: { label: 'Solana 主网', voice: 'Solana异动', unit: 'lamports 优先费(p90)', rpcs: ['https://solana-rpc.publicnode.com', 'https://api.mainnet-beta.solana.com'] },
+    INK: { label: 'Ink 主网', voice: 'Ink异动', unit: 'gwei', rpcs: ['https://ink.drpc.org', 'https://rpc-gel.inkonchain.com', 'https://rpc-qnd.inkonchain.com', 'https://ink-rpc.publicnode.com'], explorer: 'https://explorer.inkonchain.com/address/', chainId: 57073, scan: 30 },
     BSC: { label: 'BSC 主网（BNB Smart Chain）', voice: 'BSC异动', unit: 'gwei', rpcs: ['https://bsc-rpc.publicnode.com', 'https://bsc-dataseed.bnbchain.org', 'https://bsc.drpc.org'], explorer: 'https://bscscan.com/address/', chainId: 56, scan: 100 }
   };
-  var ORDER = ['BTC', 'ETH', 'XLAYER', 'BSC', 'BASE', 'SOL'];
-  var DISPLAY = ['BTC', 'ETH', 'BSC', 'XLAYER', 'BASE', 'SOL'];
-  var SHORT = { BTC: 'BTC', ETH: 'ETH', BSC: 'BNB', XLAYER: 'OKB', BASE: 'BASE', SOL: 'SOL' };
-  var COLOR = { BTC: '#f7931a', ETH: '#627eea', BSC: '#e0a800', XLAYER: '#2b2b2b', BASE: '#0052ff', SOL: '#9945ff' };
+  var ORDER = ['BTC', 'ETH', 'XLAYER', 'BSC', 'BASE', 'SOL', 'INK'];
+  var DISPLAY = ['BTC', 'ETH', 'BSC', 'XLAYER', 'BASE', 'SOL', 'INK'];
+  var SHORT = { BTC: 'BTC', ETH: 'ETH', BSC: 'BNB', XLAYER: 'OKB', BASE: 'BASE', SOL: 'SOL', INK: 'INK' };
+  var COLOR = { BTC: '#f7931a', ETH: '#627eea', BSC: '#e0a800', XLAYER: '#2b2b2b', BASE: '#0052ff', SOL: '#9945ff', INK: '#7132f5' };
   var KIND_LABEL = { NFT: 'NFT', TOKEN: '代币', OTHER: '其他', BTC: 'BTC' };
 
   var live = {};
@@ -275,7 +276,7 @@
       sourcesTried: [], sourceUsed: null, notes: []
     };
     if (!addr || !/^0x[a-fA-F0-9]{40}$/.test(addr)) return out;
-    if (!(chainId === 1 || chainId === 56 || chainId === 8453 || chainId === 196)) return out;
+    if (!(chainId === 1 || chainId === 56 || chainId === 8453 || chainId === 196 || chainId === 57073)) return out;
     var key = hpKey(chainId, addr);
     var cached = securityCacheLive[key];
     if (securityCacheFresh(cached) && cached.sec) return Object.assign({}, cached.sec);
@@ -391,14 +392,15 @@
       if (buyPct != null || sellPct != null) applyTax(buyPct, sellPct, 'onchain-tax');
       else out.notes.push('onchain-tax:no_view');
     }
-    if (!(out.highTax || out.honeypot) && list.length && (chainId === 1 || chainId === 56 || chainId === 8453)) {
+    if (!(out.highTax || out.honeypot) && list.length && (chainId === 1 || chainId === 56 || chainId === 8453 || chainId === 57073)) {
       out.sourcesTried.push('rpc-sim');
       try {
         var SIM_BUYER = '0x00000000000000000000000000000000000a11ce';
         var SIM_DEX = {
           1: { router: '0x7a250d5630b4cf539739df2c5dacb4c659f2488d', factory: '0x5c69bee701ef814a2b6a3edd4b1652cb9cc5aa6f', weth: '0xc02aaa39b223fe8d0a0e5c4f27ead9083c756cc2', stables: ['0xdac17f958d2ee523a2206206994597c13d831ec7', '0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48'] },
           56: { router: '0x10ed43c718714eb63d5aa57b78b54704e256024e', factory: '0xca143ce32fe78f1f7019d7d551a6402fc5350c73', weth: '0xbb4cdb9cbd36b01bd1cbaebf2de08d9173bc095c', stables: ['0x55d398326f99059ff775485246999027b3197955', '0x8ac76a51cc950d9822d68b83fe1ad97b32cd580d'] },
-          8453: { router: '0x4752ba5dbc23f44d87826276bf6fd6b1c372ad24', factory: '0x8909dc15e40173ff4699343b6eb8132c65e18ec6', weth: '0x4200000000000000000000000000000000000006', stables: ['0x833589fcd6edb6e08f4c7c32d4f71b54bda02913', '0xd9aaec86b65d86f6a7b5b1b0c42ffa531710b6ca'] }
+          8453: { router: '0x4752ba5dbc23f44d87826276bf6fd6b1c372ad24', factory: '0x8909dc15e40173ff4699343b6eb8132c65e18ec6', weth: '0x4200000000000000000000000000000000000006', stables: ['0x833589fcd6edb6e08f4c7c32d4f71b54bda02913', '0xd9aaec86b65d86f6a7b5b1b0c42ffa531710b6ca'] },
+          57073: { router: '0xa8c1c38ff57428e5c3a34e0899be5cb385476507', factory: '0x458c5d5b75ccba22651d2c5b61cb1ea1e0b0f95d', weth: '0x4200000000000000000000000000000000000006', stables: ['0x0200c29006150606b650577bbe7b6248f58470c1', '0x2d270e6886d130d724215a266106e6832161eaed'] },
         };
         var dex = SIM_DEX[chainId];
         function pad32(hex) { return String(hex).replace(/^0x/, '').padStart(64, '0'); }
@@ -503,14 +505,15 @@
       } catch (e) { out.notes.push('rpc-sim:err'); }
     }
 
-    if (!(out.highTax || out.honeypot) && !(out.taxConfirmed && out.honeypotConfirmed) && list.length && (chainId === 1 || chainId === 56 || chainId === 8453)) {
+    if (!(out.highTax || out.honeypot) && !(out.taxConfirmed && out.honeypotConfirmed) && list.length && (chainId === 1 || chainId === 56 || chainId === 8453 || chainId === 57073)) {
       out.sourcesTried.push('rpc-sim-v3');
       try {
         var V3_BUYER = '0x00000000000000000000000000000000000a11ce';
         var SIM_V3 = {
           1: { factory: '0x1f98431c8ad98523631ae4a59f267346ea31f984', quoter: '0x61ffe014ba17989e743c5f6cb21bf9697530b21e', router: '0x68b3465833fb72a70ecdf485e0e4c7bd8665fc45', weth: '0xc02aaa39b223fe8d0a0e5c4f27ead9083c756cc2', stables: ['0xdac17f958d2ee523a2206206994597c13d831ec7', '0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48'], fees: [100, 500, 3000, 10000] },
           56: { factory: '0x0bfbcf9fa4f9c56b0f40a671ad40e0805a091865', quoter: '0xb048bbc1ee6b733fffcfb9e9cef7375518e25997', router: '0x13f4ea83d0bd40e75c8222255bc855a974568dd4', weth: '0xbb4cdb9cbd36b01bd1cbaebf2de08d9173bc095c', stables: ['0x55d398326f99059ff775485246999027b3197955', '0x8ac76a51cc950d9822d68b83fe1ad97b32cd580d'], fees: [100, 500, 2500, 10000] },
-          8453: { factory: '0x33128a8fc17869897dce68ed026d694621f6fdfd', quoter: '0x3d4e44eb1374240ce5f1b871ab261cd16335b76a', router: '0x2626664c2603336e57b271c5c0b26f421741e481', weth: '0x4200000000000000000000000000000000000006', stables: ['0x833589fcd6edb6e08f4c7c32d4f71b54bda02913', '0xd9aaec86b65d86f6a7b5b1b0c42ffa531710b6ca'], fees: [100, 500, 3000, 10000] }
+          8453: { factory: '0x33128a8fc17869897dce68ed026d694621f6fdfd', quoter: '0x3d4e44eb1374240ce5f1b871ab261cd16335b76a', router: '0x2626664c2603336e57b271c5c0b26f421741e481', weth: '0x4200000000000000000000000000000000000006', stables: ['0x833589fcd6edb6e08f4c7c32d4f71b54bda02913', '0xd9aaec86b65d86f6a7b5b1b0c42ffa531710b6ca'], fees: [100, 500, 3000, 10000] },
+          57073: { factory: '0x640887a9ba3a9c53ed27d0f7e8246a4f933f3424', quoter: '0x96b572d2d880cf2fa2563651bd23ade6f5516652', router: '0x177778f19e89dd1012bdbe603f144088a95c4b53', weth: '0x4200000000000000000000000000000000000006', stables: ['0x0200c29006150606b650577bbe7b6248f58470c1', '0x2d270e6886d130d724215a266106e6832161eaed'], fees: [100, 500, 3000, 10000] },
         };
         var v3 = SIM_V3[chainId];
         function v3Pad(hex) { return String(hex).replace(/^0x/, '').padStart(64, '0'); }
@@ -728,7 +731,7 @@
   }
   async function isUnrenouncedToken(chainId, addr, rpcs) {
     if (!addr || !/^0x[a-fA-F0-9]{40}$/.test(addr)) return false;
-    if (!(chainId === 1 || chainId === 56 || chainId === 8453 || chainId === 196)) return false;
+    if (!(chainId === 1 || chainId === 56 || chainId === 8453 || chainId === 196 || chainId === 57073)) return false;
     var key = hpKey(chainId, addr);
     var cached = unrenounceCache[key];
     if (unrenounceCacheFresh(cached)) return !!cached.unrenounced;
@@ -996,6 +999,12 @@
       }
       return { anomaly: gb.anomaly || ub, reason: [gb.anomaly ? gb.reason : null, ub ? urb : null].filter(Boolean).join('；') || gb.reason, baseline: gb.baseline };
     }
+    // Ink: same thresholds as Base (both OP-Stack L2).
+    if (k === 'INK') {
+      var s3 = detectSpike(r.gas, gases, { minAbs: 0.01, ratio: 2.5, absDelta: 0.02 });
+      if (r.util >= 0.8 && utils.length >= 4 && r.util > median(utils) + 0.25) { s3.anomaly = true; s3.reason = (s3.reason !== '未触发阈值' && s3.reason.indexOf('样本不足') < 0 ? s3.reason + '；' : '') + '区块利用率飙高'; }
+      return s3;
+    }
     if (k === 'SOL') return detectSpike(r.gas || 0, gases, { minAbs: 20000, ratio: 3, absDelta: 50000 });
   }
 
@@ -1007,6 +1016,7 @@
     1: { '0xdac17f958d2ee523a2206206994597c13d831ec7': 'USDT', '0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48': 'USDC', '0xc02aaa39b223fe8d0a0e5c4f27ead9083c756cc2': 'WETH' },
     8453: { '0x833589fcd6edb6e08f4c7c32d4f71b54bda02913': 'USDC (Base)', '0x4200000000000000000000000000000000000006': 'WETH (Base)' },
     196: {},
+    57073: { '0x4200000000000000000000000000000000000006': 'WETH (Ink)' },
     56: { '0x55d398326f99059ff775485246999027b3197955': 'USDT (BSC)', '0x8ac76a51cc950d9822d68b83fe1ad97b32cd580d': 'USDC (BSC)', '0xe9e7cea3dedca5984780bafc599bd69add087d56': 'BUSD', '0xbb4cdb9cbd36b01bd1cbaebf2de08d9173bc095c': 'WBNB', '0x10ed43c718714eb63d5aa57b78b54704e256024e': 'PancakeSwap V2 Router', '0x13f4ea83d0bd40e75c8222255bc855a974568dd4': 'PancakeSwap Smart Router', '0xca11bde05977b3631167028862be2a173976ca11': 'Multicall3' }
   };
   function hexToBytes(hex) { hex = (hex || '').replace(/^0x/, ''); var out = new Uint8Array(Math.floor(hex.length / 2)); for (var i = 0; i < out.length; i++) out[i] = parseInt(hex.substr(i * 2, 2), 16); return out; }
@@ -1261,7 +1271,7 @@
   var MAX_SANE_MOVE_PCT = 1000;
   async function fetchTokenMarket(chainId, tokenAddr) {
     if (!tokenAddr) return { price: null, liquidityUsd: null };
-    var chainMap = { 1: 'ethereum', 56: 'bsc', 8453: 'base', 196: 'xlayer' };
+    var chainMap = { 1: 'ethereum', 56: 'bsc', 8453: 'base', 196: 'xlayer', 57073: 'ink' };
     try {
       var r = await fetch('https://api.dexscreener.com/latest/dex/tokens/' + tokenAddr, { cache: 'no-store' });
       if (!r.ok) return { price: null, liquidityUsd: null };
@@ -1611,7 +1621,7 @@
   }
 
 
-  var DEX_CHAIN = { ETH: 'ethereum', BSC: 'bsc', BASE: 'base', XLAYER: 'xlayer', SOL: 'solana' };
+  var DEX_CHAIN = { ETH: 'ethereum', BSC: 'bsc', BASE: 'base', XLAYER: 'xlayer', SOL: 'solana', INK: 'ink' };
   function dexScreenerUrl(chain, addr) {
     var slug = DEX_CHAIN[chain];
     if (!slug || !addr) return '';
