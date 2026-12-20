@@ -10,6 +10,55 @@ import * as ID from "./identify.mjs";
 import * as SOL from "./solana.mjs";
 import * as GR from "./graded.mjs";
 import * as HP from "./honeypot.mjs";
+import { autoClean } from "./autoclean.mjs";
+
+/** Run async work over items with a fixed concurrency limit. */
+async function mapPool(items, concurrency, fn) {
+  const list = Array.isArray(items) ? items : [];
+  const ret = new Array(list.length);
+  let next = 0;
+  const workers = Math.max(1, Math.min(concurrency || 1, list.length || 1));
+  async function worker() {
+    for (;;) {
+      const i = next++;
+      if (i >= list.length) return;
+      ret[i] = await fn(list[i], i);
+    }
+  }
+  await Promise.all(Array.from({ length: workers }, () => worker()));
+  return ret;
+}
+
+/** True when current market would trigger a 1st/2nd token alert (no mutate). */
+function tokenMightAlert(proj, market) {
+  if (!proj || proj.honeypot || proj.dropped) return false;
+  if (proj.secondAlert) return false;
+  let price = null;
+  let liquidityUsd = null;
+  if (market != null && typeof market === "object") {
+    price = market.price != null ? Number(market.price) : null;
+    liquidityUsd =
+      market.liquidityUsd != null && Number.isFinite(Number(market.liquidityUsd))
+        ? Number(market.liquidityUsd)
+        : null;
+  } else if (typeof market === "number") {
+    price = market;
+  }
+  if (price == null || !(price > 0)) return false;
+  if (price < GR.MIN_SANE_PRICE_USD) return false;
+  if (liquidityUsd == null || !(liquidityUsd >= GR.MIN_LIQUIDITY_USD)) return false;
+  if (!proj.priceBootstrapped || proj.priceStart == null || proj.priceStart < GR.MIN_SANE_PRICE_USD) return false;
+  if (!proj.firstAlert) {
+    const pct = ((price - proj.priceStart) / proj.priceStart) * 100;
+    if (pct > GR.MAX_SANE_MOVE_PCT) return false;
+    return price >= proj.priceStart * 1.2;
+  }
+  if (!proj.firstAlert.price) return false;
+  const pct2 = ((price - proj.firstAlert.price) / proj.firstAlert.price) * 100;
+  if (pct2 > GR.MAX_SANE_MOVE_PCT) return false;
+  return price >= proj.firstAlert.price * 1.3;
+}
+
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(__dirname, "..");
@@ -33,6 +82,12 @@ const BSC_RPCS = [
 const XLAYER_RPCS = [
   "https://rpc.xlayer.tech",
   "https://xlayerrpc.okx.com",
+];
+const INK_RPCS = [
+  "https://ink.drpc.org",
+  "https://rpc-gel.inkonchain.com",
+  "https://rpc-qnd.inkonchain.com",
+  "https://ink-rpc.publicnode.com",
 ];
 
 const MINT_SELECTORS = {
@@ -284,11 +339,30 @@ const LP_RE = /positions?|liquidity|deposit|slipstream/i;
 
 /** NFT Feishu gate: only alert when we can confirm mint still open (minted < max). */
 function nftCanAlert(proj, id) {
-  const max = (id && id.maxSupply) || (proj && proj.maxSupply) || null;
-  const minted = (id && id.totalSupply) || (proj && proj.totalSupply) || null;
+  let max = (id && id.maxSupply) || (proj && proj.maxSupply) || null;
+  let minted = (id && id.totalSupply) || (proj && proj.totalSupply) || null;
+  if ((max == null || minted == null) && proj && proj.supply) {
+    const parsed = GR.parseSupplyText(proj.supply);
+    if (max == null && parsed.max != null) max = parsed.max;
+    if (minted == null && parsed.minted != null) minted = parsed.minted;
+  }
+  if (id && id.totalSupply != null && proj && proj.totalSupply != null) {
+    try {
+      if (BigInt(id.totalSupply) > BigInt(proj.totalSupply)) minted = id.totalSupply;
+      else minted = proj.totalSupply;
+    } catch { /* keep */ }
+  }
+  if (proj && proj.supply && /进度\s*100\s*%/.test(proj.supply)) {
+    proj.nftMintStatus = "full";
+    return false;
+  }
   const status = GR.nftMintability(max, minted);
-  if (status === "mintable") return true;
-  proj.nftMintStatus = status; // "full" | "unknown"
+  if (status === "mintable") {
+    if (max != null) proj.maxSupply = max;
+    if (minted != null) proj.totalSupply = minted;
+    return true;
+  }
+  proj.nftMintStatus = status;
   return false;
 }
 
@@ -479,7 +553,7 @@ function nftAlertSupply(sup) {
   return s;
 }
 
-const NFT_SUPPLY_RPCS = { ETH: ETH_RPCS, BSC: BSC_RPCS, BASE: BASE_RPCS, XLAYER: XLAYER_RPCS };
+const NFT_SUPPLY_RPCS = { ETH: ETH_RPCS, BSC: BSC_RPCS, BASE: BASE_RPCS, XLAYER: XLAYER_RPCS, INK: INK_RPCS };
 const nftSupplyCache = new Map(); // key -> { at, text }
 const NFT_SUPPLY_TTL_MS = 60 * 1000;
 
@@ -757,11 +831,27 @@ async function gradedFromEvmAttribution({ chainReading, spike, attribution, trac
     for (const h of hits) newAlerts.push(buildGradedAlert({ chainReading, spike, proj: p, n: h.n, reason: h.reason }));
   }
 
-  // Tracked TOKEN projects: price every round even if not in top 4 (parallel)
+  // Tracked TOKEN projects: price every round even if not in top 4.
+  // Security APIs are expensive; only run full isBlockedToken when a price alert
+  // might fire (or cache says blocked). Disk security cache + global concurrency
+  // keep child rounds under the daemon timeout.
   const trackedTokens = Object.keys(tr.projects || {})
     .map((key) => tr.projects[key])
-    .filter((p) => p && !p.dropped && p.kind === "TOKEN" && !p.honeypot && !pricedThisRound[p.key || p.address]);
-  await Promise.all(trackedTokens.map(async (p) => {
+    .filter((p) => p && !p.dropped && p.kind === "TOKEN" && !p.honeypot && !p.secondAlert && !pricedThisRound[p.key || p.address]);
+  const trackConc = Math.max(2, Number(process.env.GASWATCH_TRACK_CONCURRENCY || 12));
+  await mapPool(trackedTokens, trackConc, async (p) => {
+    const market = await GR.fetchTokenMarket(chainId, p.priceToken || p.address || p.key);
+    const cached = HP.peekBlockedFromCache(chainId, p.address || p.key);
+    if (cached && cached.blocked) {
+      p.honeypot = true;
+      if (cached.reason === "unrenounced") p.unrenounced = true;
+      return;
+    }
+    if (!tokenMightAlert(p, market)) {
+      // Still bootstrap / refresh price fields; no Feishu alert path this round.
+      GR.evalTokenAlerts(p, market);
+      return;
+    }
     const block = await HP.isBlockedToken(chainId, p.address || p.key, rpcs);
     if (block.blocked) {
       p.honeypot = true;
@@ -770,10 +860,9 @@ async function gradedFromEvmAttribution({ chainReading, spike, attribution, trac
     }
     p.honeypot = false;
     p.unrenounced = false;
-    const market = await GR.fetchTokenMarket(chainId, p.priceToken || p.address || p.key);
     const hits = GR.evalTokenAlerts(p, market);
     for (const h of hits) newAlerts.push(buildGradedAlert({ chainReading, spike, proj: p, n: h.n, reason: h.reason }));
-  }));
+  });
 
   GR.pruneDropped(tr);
   tr.status = "监测中 · 项目 " + Object.keys(tr.projects).length + "（前4+已跟踪继续累计；未达标不写入告警）";
@@ -885,8 +974,8 @@ export async function runOnce(opts = {}) {
   const statusPath = path.join(DATA, "status.json");
   const alertsPath = path.join(DATA, "alerts.json");
 
-  const history = readJson(historyPath, { BTC: [], ETH: [], XLAYER: [], BSC: [], BASE: [], SOL: [] });
-  for (const k of ["BTC", "ETH", "XLAYER", "BSC", "BASE", "SOL"]) if (!Array.isArray(history[k])) history[k] = [];
+  const history = readJson(historyPath, { BTC: [], ETH: [], XLAYER: [], BSC: [], BASE: [], SOL: [], INK: [] });
+  for (const k of ["BTC", "ETH", "XLAYER", "BSC", "BASE", "SOL", "INK"]) if (!Array.isArray(history[k])) history[k] = [];
   const alerts = readJson(alertsPath, { items: [] });
   const trackingPath = path.join(DATA, "tracking.json");
   // Gas-only passes never use tracking; skipping the (large) file keeps gas checks light
@@ -1015,6 +1104,22 @@ export async function runOnce(opts = {}) {
   } catch (e) {
     errors.BSC = String(e.message || e);
     console.error("BSC fail", e);
+  }
+  })(),
+  (async () => {
+  try {
+    readings.INK = await readEvm({
+      name: "INK",
+      label: "Ink 主网",
+      rpcs: INK_RPCS,
+      explorerTx: "https://explorer.inkonchain.com/",
+      explorerAddr: "https://explorer.inkonchain.com/address/{addr}",
+      native: "ETH",
+    });
+    console.log("INK", readings.INK.gas, "gwei util", readings.INK.metrics.utilization);
+  } catch (e) {
+    errors.INK = String(e.message || e);
+    console.error("INK fail", e);
   }
   })(),
   (async () => {
@@ -1168,6 +1273,26 @@ export async function runOnce(opts = {}) {
     readings.BSC.attribution = attribution;
   }
 
+  // Ink new-chain: raise sensitivity. Before Base-like 0.01/2.5/0.02; after 0.005/1.8/0.008.
+  async function processInk() {
+    if (!readings.INK) return;
+    const hist = history.INK.map((h) => h.gas);
+    let spike = detectSpike(readings.INK.gas, hist, { minAbs: 0.005, ratio: 1.8, absDelta: 0.008, minSamples: 4 });
+    spike = applyUtilSpike(spike, readings.INK, history.INK, { utilHigh: 0.7, utilRatio: 1.8, utilMin: 0.45 });
+    let attribution = null;
+    spike = projectSpike("INK", spike);
+    if (mode !== "gas" && (spike.anomaly || forceAttr || tracking.INK)) {
+      const t0 = Date.now();
+      attribution = await attributeEvm(INK_RPCS, readings.INK.explorerAddr, Number(process.env.ATTRIBUTION_BLOCKS_INK || 30), 57073, process.env.REPLAY_INK_BLOCK ? Number(process.env.REPLAY_INK_BLOCK) : null, { lite });
+      if (spike.anomaly || tracking.INK) await gradedFromEvmAttribution({ chainReading: readings.INK, spike, attribution, tracking, chainId: 57073, newAlerts, rpcs: INK_RPCS });
+      if (!spike.anomaly && tracking.INK && Date.now() - (tracking.INK.lastAnomalyAt || 0) > GR.TRACK_GRACE_MS) delete tracking.INK;
+      if (lite) console.log("[gas-watch] INK projects " + (Date.now() - t0) + "ms");
+    }
+    if (mode !== "projects") history.INK.push({ t: isoNow(), gas: readings.INK.gas, metrics: readings.INK.metrics });
+    readings.INK.spike = spike;
+    readings.INK.attribution = attribution;
+  }
+
   async function processSol() {
     if (!readings.SOL) return;
     const hist = history.SOL.map((h) => h.gas).filter((x) => x != null);
@@ -1217,10 +1342,10 @@ export async function runOnce(opts = {}) {
 
   // Projects: all chains in parallel. Full mode: also parallel for speed.
   if (mode === "gas") {
-    await Promise.all([processBtc(), processEth(), processXlayer(), processBase(), processBsc(), processSol()]);
+    await Promise.all([processBtc(), processEth(), processXlayer(), processBase(), processBsc(), processInk(), processSol()]);
   } else {
     const tAll = Date.now();
-    await Promise.all([processBtc(), processEth(), processXlayer(), processBase(), processBsc(), processSol()]);
+    await Promise.all([processBtc(), processEth(), processXlayer(), processBase(), processBsc(), processInk(), processSol()]);
     if (mode === "projects") console.log("[gas-watch] all-chain projects wall " + (Date.now() - tAll) + "ms");
   }
 
@@ -1233,6 +1358,7 @@ export async function runOnce(opts = {}) {
   alerts.items = alerts.items.map((a) => a.graded ? a : { ...a, graded: false, title: a.title || "gas异常(旧)" });
   if (mode !== "gas") {
     try { await refreshNftSupplies(tracking, alerts); } catch (e) { console.error("[gas-watch] nft supply refresh failed:", e && e.message); }
+    autoClean({ root: ROOT, tracking, trackingPath });
     writeJson(trackingPath, tracking);
     writeJson(alertsPath, alerts);
   }
@@ -1273,7 +1399,7 @@ export async function runOnce(opts = {}) {
     writeJson(statusPath, status);
     const spikes = {};
     const at = Date.now();
-    for (const chain of ["BTC", "ETH", "XLAYER", "BASE", "BSC", "SOL"]) {
+    for (const chain of ["BTC", "ETH", "XLAYER", "BASE", "BSC", "SOL", "INK"]) {
       const sp = readings[chain] && readings[chain].spike;
       if (!sp) continue;
       spikes[chain] = { anomaly: !!sp.anomaly, reason: sp.reason, baseline: sp.baseline, at };
@@ -1295,7 +1421,7 @@ export async function runOnce(opts = {}) {
     writeJson(alertsPath, alerts);
     const snap = readJson(snapshotPath, {});
     const cursorAt = snap.at || Date.now();
-    for (const chain of ["BTC", "ETH", "XLAYER", "BASE", "BSC", "SOL"]) {
+    for (const chain of ["BTC", "ETH", "XLAYER", "BASE", "BSC", "SOL", "INK"]) {
       projectCursor[chain] = Math.max(Number(projectCursor[chain] || 0), cursorAt);
     }
     writeJson(cursorPath, projectCursor);

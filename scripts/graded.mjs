@@ -10,6 +10,9 @@ export const MIN_LIQUIDITY_USD = 5000;
 export const MIN_SANE_PRICE_USD = 1e-12;
 /** One-shot move above this percent is treated as bogus quote. */
 export const MAX_SANE_MOVE_PCT = 1000;
+export const MAX_PRICE_MISMATCH_RATIO = 3;
+export const FIRST_ADDR_DELTA_NFT_EARLY = 8;
+export const NFT_EARLY_PROGRESS_PCT = 70;
 
 export function mergeSeen(proj, addrMap) {
   if (!proj.seenAddrs) proj.seenAddrs = {};
@@ -57,7 +60,12 @@ export function evalParticipantAlerts(proj) {
     proj.checksAfterDiscover = (proj.checksAfterDiscover || 0) + 1;
     const newSince = countNewSince(proj.seenAddrs, proj.baselineAddrs);
     const total = Object.keys(proj.seenAddrs).length;
-    if (newSince >= FIRST_ADDR_DELTA) {
+    let need = FIRST_ADDR_DELTA;
+    if (proj.kind === "NFT") {
+      const prog = nftProgressPct(proj.maxSupply, proj.totalSupply);
+      if (prog != null && prog < NFT_EARLY_PROGRESS_PCT) need = FIRST_ADDR_DELTA_NFT_EARLY;
+    }
+    if (newSince >= need) {
       proj.firstAlert = {
         t: Date.now(),
         uniqueCount: total,
@@ -73,7 +81,8 @@ export function evalParticipantAlerts(proj) {
           " 次检测内新增唯一地址 " +
           newSince +
           " 个（阈值 ≥" +
-          FIRST_ADDR_DELTA +
+          need +
+          (need < FIRST_ADDR_DELTA ? "，NFT早期" : "") +
           "），当前累计 " +
           total +
           " 个唯一地址",
@@ -184,6 +193,15 @@ export function evalTokenAlerts(proj, market) {
       proj.priceStart = price;
       return out;
     }
+        if (market && market.poolPrice != null && Number.isFinite(Number(market.poolPrice)) && Number(market.poolPrice) > 0) {
+      const pp = Number(market.poolPrice);
+      const ratio = price > pp ? price / pp : pp / price;
+      if (ratio > MAX_PRICE_MISMATCH_RATIO) {
+        proj.priceBogus = true;
+        proj.priceMismatchRatio = ratio;
+        return out;
+      }
+    }
     if (price >= proj.priceStart * 1.2) {
       proj.firstAlert = { t: Date.now(), price, priceStart: proj.priceStart, liquidityUsd };
       const pct = pctFromStart.toFixed(1);
@@ -208,6 +226,15 @@ export function evalTokenAlerts(proj, market) {
     }
     // Re-check liquidity before second alert.
     if (!(liquidityUsd >= MIN_LIQUIDITY_USD)) return out;
+        if (market && market.poolPrice != null && Number.isFinite(Number(market.poolPrice)) && Number(market.poolPrice) > 0) {
+      const pp2 = Number(market.poolPrice);
+      const ratio2 = price > pp2 ? price / pp2 : pp2 / price;
+      if (ratio2 > MAX_PRICE_MISMATCH_RATIO) {
+        proj.priceBogus = true;
+        proj.priceMismatchRatio = ratio2;
+        return out;
+      }
+    }
     if (price >= proj.firstAlert.price * 1.3) {
       proj.secondAlert = { t: Date.now(), price, liquidityUsd };
       const pct = pctFromFirst.toFixed(1);
@@ -232,13 +259,13 @@ export function evalTokenAlerts(proj, market) {
 /**
  * Fetch price + best-pair liquidity from DexScreener, with GeckoTerminal price fallback.
  * Liquidity unknown stays null (never invent). Gecko path cannot provide liquidity.
- * @returns {Promise<{ price: number|null, liquidityUsd: number|null }>}
+ * @returns {Promise<{ price: number|null, liquidityUsd: number|null, poolPrice: number|null }>}
  */
 export async function fetchTokenMarket(chainId, tokenAddr) {
-  if (!tokenAddr) return { price: null, liquidityUsd: null };
+  if (!tokenAddr) return { price: null, liquidityUsd: null, poolPrice: null };
   const addr = String(tokenAddr).toLowerCase();
-  const chainMap = { 1: "ethereum", 56: "bsc", 8453: "base", 196: "xlayer" };
-  const geckoNet = { 1: "eth", 56: "bsc", 8453: "base", 196: "x-layer" };
+  const chainMap = { 1: "ethereum", 56: "bsc", 8453: "base", 196: "xlayer", 57073: "ink" };
+  const geckoNet = { 1: "eth", 56: "bsc", 8453: "base", 196: "x-layer", 57073: "ink" };
 
   async function fromDex() {
     const ctrl = new AbortController();
@@ -271,7 +298,24 @@ export async function fetchTokenMarket(chainId, tokenAddr) {
         if (bestPrice != null) break;
       }
       if (bestPrice == null) return null;
-      return { price: bestPrice, liquidityUsd: bestLiqKnown };
+      // Cross-check: median price among pairs with real liquidity (>= $1000).
+      // If deepest-pool price disagrees with that median by >3x, callers treat as bogus.
+      const liquidPrices = [];
+      for (const p of pairs) {
+        const want = chainMap[chainId];
+        if (want && p.chainId && String(p.chainId).toLowerCase() !== want) continue;
+        const liq = p.liquidity && p.liquidity.usd != null ? Number(p.liquidity.usd) : null;
+        const price = p.priceUsd != null ? Number(p.priceUsd) : NaN;
+        if (!Number.isFinite(price) || price <= 0) continue;
+        if (liq != null && Number.isFinite(liq) && liq >= 1000) liquidPrices.push(price);
+      }
+      let poolPrice = bestPrice;
+      if (liquidPrices.length >= 2) {
+        liquidPrices.sort((a,b)=>a-b);
+        poolPrice = liquidPrices[Math.floor(liquidPrices.length / 2)];
+      }
+      return { price: bestPrice, liquidityUsd: bestLiqKnown, poolPrice };
+
     } finally {
       clearTimeout(timer);
     }
@@ -296,21 +340,26 @@ export async function fetchTokenMarket(chainId, tokenAddr) {
       const price = raw != null ? Number(raw) : NaN;
       if (!(Number.isFinite(price) && price > 0)) return null;
       // Gecko simple price has no liquidity — leave null (do not invent).
-      return { price, liquidityUsd: null };
+      return { price, liquidityUsd: null, poolPrice: price };
     } finally {
       clearTimeout(timer);
     }
   }
 
-  try {
-    const a = await fromDex();
-    if (a != null) return a;
-  } catch { /* fall through */ }
-  try {
-    const b = await fromGecko();
-    if (b != null) return b;
-  } catch { /* fall through */ }
-  return { price: null, liquidityUsd: null };
+  let dex = null, gecko = null;
+  try { dex = await fromDex(); } catch { dex = null; }
+  try { gecko = await fromGecko(); } catch { gecko = null; }
+  if (dex && gecko && dex.price != null && gecko.price != null) {
+    // Prefer dex for liquidity; use gecko price as independent poolPrice cross-check.
+    return {
+      price: dex.price,
+      liquidityUsd: dex.liquidityUsd,
+      poolPrice: gecko.price,
+    };
+  }
+  if (dex != null) return dex;
+  if (gecko != null) return gecko;
+  return { price: null, liquidityUsd: null, poolPrice: null };
 }
 
 /** @deprecated prefer fetchTokenMarket; returns price number or null */
@@ -348,4 +397,29 @@ export function nftMintability(maxSupply, mintedSupply) {
   if (max == null || max <= 0n || minted == null || minted < 0n) return "unknown";
   if (minted >= max) return "full";
   return "mintable";
+}
+
+export function nftProgressPct(maxSupply, mintedSupply) {
+  try {
+    if (maxSupply == null || mintedSupply == null || maxSupply === "" || mintedSupply === "") return null;
+    const max = BigInt(maxSupply);
+    const minted = BigInt(mintedSupply);
+    if (max <= 0n || minted < 0n) return null;
+    return Number((minted * 10000n) / max) / 100;
+  } catch { return null; }
+}
+
+export function parseSupplyText(text) {
+  if (!text || typeof text !== "string") return { max: null, minted: null };
+  let max = null, minted = null;
+  const m1 = text.match(/总量\s*([0-9]+)/);
+  const m2 = text.match(/已铸造\s*([0-9]+)/);
+  const m3 = text.match(/进度\s*([0-9.]+)\s*%/);
+  if (m1) max = m1[1];
+  if (m2) minted = m2[1];
+  if (m3 && max != null) {
+    const pct = Number(m3[1]);
+    if (Number.isFinite(pct) && pct >= 100) minted = max;
+  }
+  return { max, minted };
 }

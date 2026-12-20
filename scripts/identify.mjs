@@ -62,6 +62,18 @@ export const INFRA = {
     "0x3fc91a3afd70395cd496c647d5a6cc9d4b2b7fad": "Uniswap Universal Router",
     "0x6ff5693b99212da76ad316178a184ab56d299b43": "Uniswap Universal Router",
   },
+  // Ink (chainId 57073)
+  57073: {
+    "0x4200000000000000000000000000000000000006": "WETH (Ink)",
+    "0x4200000000000000000000000000000000000010": "L2StandardBridge (Ink)",
+    "0x4200000000000000000000000000000000000015": "L1Block (Ink)",
+    "0x0200c29006150606b650577bbe7b6248f58470c1": "USD₮0 (Ink)",
+    "0x2d270e6886d130d724215a266106e6832161eaed": "USDC (Ink)",
+    "0xca11bde05977b3631167028862be2a173976ca11": "Multicall3",
+    "0x000000000022d473030f116ddee9f6b43ac78ba3": "Permit2",
+    "0xa8c1c38ff57428e5c3a34e0899be5cb385476507": "InkySwap V2 Router",
+    "0x177778f19e89dd1012bdbe603f144088a95c4b53": "Reservoir SwapRouter02",
+  },
   56: {
     "0x55d398326f99059ff775485246999027b3197955": "USDT (BSC)",
     "0x8ac76a51cc950d9822d68b83fe1ad97b32cd580d": "USDC (BSC)",

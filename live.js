@@ -9,7 +9,7 @@
   var FIRST_ADDR_DELTA = 20;
   var SECOND_ADDR_DELTA = 60;
   var STORAGE_VER = 'v4-shelf-bust';
-  var BUILD_ID = 'hp24';
+  var BUILD_ID = 'hp25-rules-20261220';
   var COL_MAX = 10;
   var CHAINS = {
     BTC: { label: 'Bitcoin 主网', voice: 'BTC异动', unit: 'sat/vB' },
@@ -272,7 +272,7 @@
       honeypot: false, honeypotConfirmed: false,
       highTax: false, taxConfirmed: false,
       buyTaxPct: null, sellTaxPct: null,
-      unrenounced: false, unrenouncedConfirmed: false,
+      unrenounced: false, unrenouncedConfirmed: false, isOpenSource: null, holderConcentrated: false, holderTop10Pct: null,
       sourcesTried: [], sourceUsed: null, notes: []
     };
     if (!addr || !/^0x[a-fA-F0-9]{40}$/.test(addr)) return out;
@@ -317,7 +317,7 @@
     for (var oi = 0; oi < list.length; oi++) {
       try {
         var rawO = await call([list[oi]], addr, '0x8da5cb5b');
-        if (rawO == null || rawO === '0x') { out.unrenouncedConfirmed = true; out.unrenounced = false; out.notes.push('owner():empty'); break; }
+        if (rawO == null) { out.notes.push('owner():unknown'); continue; } if (rawO === '0x') { out.notes.push('owner():empty_ret'); continue; }
         if (typeof rawO === 'string' && rawO.length >= 66) {
           var ow = ('0x' + rawO.slice(-40)).toLowerCase();
           out.unrenouncedConfirmed = true;
@@ -347,10 +347,22 @@
           var sellR = taxPctNum(info.sell_tax);
           var cannotSell = String(info.cannot_sell_all) === '1';
           applyHp(String(info.is_honeypot) === '1' || cannotSell || (sellR != null && sellR >= 0.99), 'goplus');
-          if (!out.unrenouncedConfirmed && Object.prototype.hasOwnProperty.call(info, 'owner_address')) {
-            var owner = String(info.owner_address || '').toLowerCase();
-            out.unrenouncedConfirmed = true;
-            out.unrenounced = !isZeroOwner(owner);
+          if (info.is_open_source != null) out.isOpenSource = String(info.is_open_source);
+          if (String(info.hidden_owner || '') === '1' || String(info.can_take_back_ownership || '') === '1') {
+            out.unrenounced = true; out.unrenouncedConfirmed = true;
+            out.notes.push(String(info.hidden_owner || '') === '1' ? 'goplus:hidden_owner' : 'goplus:can_take_back_ownership');
+          } else if (!out.unrenouncedConfirmed && Object.prototype.hasOwnProperty.call(info, 'owner_address')) {
+            var owner = String(info.owner_address || '').trim().toLowerCase();
+            if (!owner) { out.notes.push('goplus:owner_address_empty'); }
+            else if (isZeroOwner(owner)) { out.unrenounced = false; out.unrenouncedConfirmed = true; out.notes.push('goplus:owner=zero'); }
+            else { out.unrenounced = true; out.unrenouncedConfirmed = true; out.notes.push('goplus:owner=' + owner); }
+          }
+          if (out.isOpenSource === '0' && out.taxConfirmed && !out.highTax) {
+            var bb = out.buyTaxPct == null ? 0 : out.buyTaxPct, ss = out.sellTaxPct == null ? 0 : out.sellTaxPct;
+            if (bb <= 0 && ss <= 0) { out.taxConfirmed = false; out.notes.push('goplus:zero_tax_closed_source_untrusted'); }
+          }
+          if (!out.unrenouncedConfirmed && out.isOpenSource === '0') {
+            out.unrenounced = true; out.unrenouncedConfirmed = true; out.notes.push('goplus:closed_source_unrenounced');
           }
         } else out.notes.push('goplus:empty');
       } else if (j1) out.notes.push('goplus:code_' + j1.code);
@@ -729,6 +741,31 @@
     var sec = await getTokenSecurityLive(chainId, addr, rpcs);
     return !!sec.highTax;
   }
+    async function fetchTop10HolderPctLive(chainId, addr) {
+    var out = { pct: null, counted: 0 };
+    if (!(chainId === 1 || chainId === 56 || chainId === 8453)) return out;
+    try {
+      var r = await fetch("https://api.gopluslabs.io/api/v1/token_security/" + chainId + "?contract_addresses=" + String(addr).toLowerCase(), { cache: "no-store" });
+      var j = await r.json();
+      if (!j || Number(j.code) !== 1) return out;
+      var info = (j.result && (j.result[String(addr).toLowerCase()] || j.result[addr])) || null;
+      if (!info && j.result) { var ks = Object.keys(j.result); if (ks.length === 1) info = j.result[ks[0]]; }
+      var holders = (info && info.holders) || [];
+      var burn = { "0x0000000000000000000000000000000000000000":1, "0x000000000000000000000000000000000000dead":1 };
+      var kept = [];
+      for (var i = 0; i < holders.length; i++) {
+        var h = holders[i]; var a = String(h.address || "").toLowerCase(); var tag = String(h.tag || "");
+        if (!a || burn[a] || /dead$/i.test(a)) continue;
+        if (tag && /pancake|uniswap|sushiswap|aerodrome|baseswap|camelot|curve|velodrome|inkyswap|reservoir/i.test(tag)) continue;
+        var pct = Number(h.percent); if (!Number.isFinite(pct)) continue;
+        kept.push(pct * 100);
+      }
+      var top = kept.slice(0, 10);
+      out.counted = top.length;
+      out.pct = top.reduce(function(s,x){ return s+x; }, 0);
+    } catch (e) {}
+    return out;
+  }
   async function isUnrenouncedToken(chainId, addr, rpcs) {
     if (!addr || !/^0x[a-fA-F0-9]{40}$/.test(addr)) return false;
     if (!(chainId === 1 || chainId === 56 || chainId === 8453 || chainId === 196 || chainId === 57073)) return false;
@@ -798,9 +835,20 @@
   }
   async function isBlockedToken(chainId, addr, rpcs) {
     var sec = await getTokenSecurityLive(chainId, addr, rpcs);
+    if (!sec.holderConcentrated) {
+      try {
+        var limH = (Number(chainId) === 57073) ? HOLDER_TOP10_LIMIT_INK : HOLDER_TOP10_LIMIT;
+        var hh = await fetchTop10HolderPctLive(chainId, addr);
+        if (hh.pct != null && hh.counted > 0) {
+          sec.holderTop10Pct = hh.pct;
+          if (hh.pct > limH) { sec.holderConcentrated = true; sec.notes.push('holders:concentrated'); }
+        }
+      } catch (e) {}
+    }
     if (sec.honeypot) return { blocked: true, reason: 'honeypot', security: sec };
     if (sec.unrenouncedConfirmed && sec.unrenounced) return { blocked: true, reason: 'unrenounced', security: sec };
     if (sec.highTax) return { blocked: true, reason: 'high_tax', security: sec };
+    if (sec.holderConcentrated) return { blocked: true, reason: 'holder_concentration', security: sec };
     if (!sec.taxConfirmed || !sec.honeypotConfirmed) return { blocked: true, reason: 'security_unconfirmed', security: sec };
     return { blocked: false, reason: null, security: sec };
   }
@@ -999,10 +1047,10 @@
       }
       return { anomaly: gb.anomaly || ub, reason: [gb.anomaly ? gb.reason : null, ub ? urb : null].filter(Boolean).join('；') || gb.reason, baseline: gb.baseline };
     }
-    // Ink: same thresholds as Base (both OP-Stack L2).
+        // Ink new-chain: higher sensitivity. Before 0.01/2.5/0.02; after 0.005/1.8/0.008.
     if (k === 'INK') {
-      var s3 = detectSpike(r.gas, gases, { minAbs: 0.01, ratio: 2.5, absDelta: 0.02 });
-      if (r.util >= 0.8 && utils.length >= 4 && r.util > median(utils) + 0.25) { s3.anomaly = true; s3.reason = (s3.reason !== '未触发阈值' && s3.reason.indexOf('样本不足') < 0 ? s3.reason + '；' : '') + '区块利用率飙高'; }
+      var s3 = detectSpike(r.gas, gases, { minAbs: 0.005, ratio: 1.8, absDelta: 0.008 });
+      if (r.util >= 0.7 && utils.length >= 4 && r.util > median(utils) + 0.15) { s3.anomaly = true; s3.reason = (s3.reason !== '未触发阈值' && s3.reason.indexOf('样本不足') < 0 ? s3.reason + '；' : '') + '区块利用率飙高'; }
       return s3;
     }
     if (k === 'SOL') return detectSpike(r.gas || 0, gases, { minAbs: 20000, ratio: 3, absDelta: 50000 });
@@ -1269,35 +1317,59 @@
   var MIN_LIQUIDITY_USD = 5000;
   var MIN_SANE_PRICE_USD = 1e-12;
   var MAX_SANE_MOVE_PCT = 1000;
+  var MAX_PRICE_MISMATCH_RATIO = 3;
+  var FIRST_ADDR_DELTA_NFT_EARLY = 8;
+  var NFT_EARLY_PROGRESS_PCT = 70;
+  var HOLDER_TOP10_LIMIT = 33;
+  var HOLDER_TOP10_LIMIT_INK = 35;
   async function fetchTokenMarket(chainId, tokenAddr) {
-    if (!tokenAddr) return { price: null, liquidityUsd: null };
+    if (!tokenAddr) return { price: null, liquidityUsd: null, poolPrice: null };
     var chainMap = { 1: 'ethereum', 56: 'bsc', 8453: 'base', 196: 'xlayer', 57073: 'ink' };
+    var geckoNet = { 1: 'eth', 56: 'bsc', 8453: 'base', 196: 'x-layer', 57073: 'ink' };
+    var dex = null, gecko = null;
     try {
       var r = await fetch('https://api.dexscreener.com/latest/dex/tokens/' + tokenAddr, { cache: 'no-store' });
-      if (!r.ok) return { price: null, liquidityUsd: null };
-      var j = await r.json();
-      var pairs = j.pairs || [];
-      if (!pairs.length) return { price: null, liquidityUsd: null };
-      var want = chainMap[chainId];
-      var bestPrice = null, bestLiq = -1, bestLiqKnown = null;
-      for (var pass = 0; pass < 2; pass++) {
-        for (var i = 0; i < pairs.length; i++) {
-          var p = pairs[i];
-          if (pass === 0 && want && p.chainId && String(p.chainId).toLowerCase() !== want && p.chainId !== String(chainId)) continue;
-          var liq = p.liquidity && p.liquidity.usd != null ? Number(p.liquidity.usd) : null;
-          var price = p.priceUsd != null ? Number(p.priceUsd) : NaN;
-          if (!isFinite(price) || price <= 0) continue;
-          var liqRank = liq != null && isFinite(liq) ? liq : -1;
-          if (liqRank >= bestLiq) {
-            bestLiq = liqRank;
-            bestPrice = price;
-            bestLiqKnown = liq != null && isFinite(liq) ? liq : null;
+      if (r.ok) {
+        var j = await r.json();
+        var pairs = j.pairs || [];
+        var want = chainMap[chainId];
+        var bestPrice = null, bestLiq = -1, bestLiqKnown = null;
+        for (var pass = 0; pass < 2; pass++) {
+          for (var i = 0; i < pairs.length; i++) {
+            var p = pairs[i];
+            if (pass === 0 && want && p.chainId && String(p.chainId).toLowerCase() !== want && p.chainId !== String(chainId)) continue;
+            var liq = p.liquidity && p.liquidity.usd != null ? Number(p.liquidity.usd) : null;
+            var price = p.priceUsd != null ? Number(p.priceUsd) : NaN;
+            if (!isFinite(price) || price <= 0) continue;
+            var liqRank = liq != null && isFinite(liq) ? liq : -1;
+            if (liqRank >= bestLiq) {
+              bestLiq = liqRank;
+              bestPrice = price;
+              bestLiqKnown = liq != null && isFinite(liq) ? liq : null;
+            }
           }
+          if (bestPrice != null) break;
         }
-        if (bestPrice != null) break;
+        if (bestPrice != null) dex = { price: bestPrice, liquidityUsd: bestLiqKnown, poolPrice: bestPrice };
       }
-      return { price: bestPrice, liquidityUsd: bestLiqKnown };
-    } catch (e) { return { price: null, liquidityUsd: null }; }
+    } catch (e) {}
+    try {
+      var net = geckoNet[chainId];
+      if (net) {
+        var addr = String(tokenAddr).toLowerCase();
+        var rg = await fetch('https://api.geckoterminal.com/api/v2/simple/networks/' + net + '/token_price/' + addr, { cache: 'no-store' });
+        if (rg.ok) {
+          var jg = await rg.json();
+          var raw = jg && jg.data && jg.data.attributes && jg.data.attributes.token_prices ? jg.data.attributes.token_prices[addr] : null;
+          var gp = raw != null ? Number(raw) : NaN;
+          if (isFinite(gp) && gp > 0) gecko = { price: gp, liquidityUsd: null, poolPrice: gp };
+        }
+      }
+    } catch (e) {}
+    if (dex && gecko) return { price: dex.price, liquidityUsd: dex.liquidityUsd, poolPrice: gecko.price };
+    if (dex) return dex;
+    if (gecko) return gecko;
+    return { price: null, liquidityUsd: null, poolPrice: null };
   }
   async function fetchTokenPriceUsd(chainId, tokenAddr) {
     var m = await fetchTokenMarket(chainId, tokenAddr);
@@ -1433,7 +1505,7 @@
       proj.checksAfterDiscover++;
       var newSince = countNewSince(proj.seenAddrs, proj.baselineAddrs);
       var total = Object.keys(proj.seenAddrs).length;
-      if (newSince >= FIRST_ADDR_DELTA) {
+      var needAddr = FIRST_ADDR_DELTA; if (proj.kind === "NFT") { var progN = nftProgressPct(proj.maxSupply, proj.totalSupply); if (progN != null && progN < NFT_EARLY_PROGRESS_PCT) needAddr = FIRST_ADDR_DELTA_NFT_EARLY; } if (newSince >= needAddr) {
         proj.firstAlert = {
           t: Date.now(),
           uniqueCount: total,
@@ -1514,6 +1586,11 @@
       if (pctFromStart != null && pctFromStart > MAX_SANE_MOVE_PCT) {
         proj.priceStart = price;
         return out;
+      }
+      if (market && market.poolPrice != null && Number.isFinite(Number(market.poolPrice)) && Number(market.poolPrice) > 0) {
+        var ppx = Number(market.poolPrice);
+        var rx = price > ppx ? price / ppx : ppx / price;
+        if (rx > MAX_PRICE_MISMATCH_RATIO) { proj.priceBogus = true; proj.priceMismatchRatio = rx; return out; }
       }
       if (price >= proj.priceStart * 1.20) {
         proj.firstAlert = { t: Date.now(), price: price, priceStart: proj.priceStart, liquidityUsd: liquidityUsd };
@@ -1909,8 +1986,8 @@
       } else {
         if (id.maxSupply != null) proj.maxSupply = id.maxSupply;
         if (id.totalSupply != null) proj.totalSupply = id.totalSupply;
-        if (kind === 'NFT' && nftMintability(id.maxSupply, id.totalSupply) !== 'mintable') {
-          proj.nftMintStatus = nftMintability(id.maxSupply, id.totalSupply);
+        if (kind === 'NFT' && (function(){ var mx=id.maxSupply, md=id.totalSupply; if((mx==null||md==null)&&proj&&proj.supply){ var ps=parseSupplyText(proj.supply); if(mx==null) mx=ps.max; if(md==null) md=ps.minted; } if(proj&&proj.supply&&/进度\s*100\s*%/.test(proj.supply)) return 'full'; return nftMintability(mx, md); })() !== 'mintable') {
+          proj.nftMintStatus = (function(){ var mx=id.maxSupply, md=id.totalSupply; if((mx==null||md==null)&&proj&&proj.supply){ var ps=parseSupplyText(proj.supply); if(mx==null) mx=ps.max; if(md==null) md=ps.minted; } if(proj&&proj.supply&&/进度\s*100\s*%/.test(proj.supply)) return 'full'; return nftMintability(mx, md); })();
         } else {
           var hits = evalParticipantAlerts(proj);
           for (var hi = 0; hi < hits.length; hi++) pushAlert(k, proj, hits[hi].n, hits[hi].reason);
@@ -1923,7 +2000,7 @@
       if (p.dropped || p.kind === 'TOKEN') return;
       if (seen[key]) return; // already evaluated above
       if (!p.discovered) return;
-      if (p.kind === 'NFT' && nftMintability(p.maxSupply, p.totalSupply) !== 'mintable') return;
+      if (p.kind === 'NFT' && (function(){ var mx=p.maxSupply, md=p.totalSupply; if((mx==null||md==null)&&p.supply){ var ps=parseSupplyText(p.supply); if(mx==null) mx=ps.max; if(md==null) md=ps.minted; } if(p.supply&&/进度\s*100\s*%/.test(p.supply)) return 'full'; return nftMintability(mx, md); })() !== 'mintable') return;
       var hits2 = evalParticipantAlerts(p);
       for (var h2 = 0; h2 < hits2.length; h2++) pushAlert(k, p, hits2[h2].n, hits2[h2].reason);
     });
