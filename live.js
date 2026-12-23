@@ -18,7 +18,7 @@
     BASE: { label: 'Base 主网', voice: 'Base异动', unit: 'gwei', rpcs: ['https://base-rpc.publicnode.com', 'https://mainnet.base.org', 'https://base.drpc.org'], explorer: 'https://basescan.org/address/', chainId: 8453, scan: 15 },
     SOL: { label: 'Solana 主网', voice: 'Solana异动', unit: 'lamports 优先费(p90)', rpcs: ['https://solana-rpc.publicnode.com', 'https://api.mainnet-beta.solana.com'] },
     INK: { label: 'Ink 主网', voice: 'Ink异动', unit: 'gwei', rpcs: ['https://ink.drpc.org', 'https://rpc-gel.inkonchain.com', 'https://rpc-qnd.inkonchain.com', 'https://ink-rpc.publicnode.com'], explorer: 'https://explorer.inkonchain.com/address/', chainId: 57073, scan: 30 },
-    BSC: { label: 'BSC 主网（BNB Smart Chain）', voice: 'BSC异动', unit: 'gwei', rpcs: ['https://bsc-rpc.publicnode.com', 'https://bsc-dataseed.bnbchain.org', 'https://bsc.drpc.org'], explorer: 'https://bscscan.com/address/', chainId: 56, scan: 100 }
+    BSC: { label: 'BSC 主网（BNB Smart Chain）', voice: 'BSC异动', unit: 'gwei', rpcs: ['https://bsc-rpc.publicnode.com', 'https://bsc-dataseed.bnbchain.org', 'https://bsc.drpc.org'], explorer: 'https://bscscan.com/address/', chainId: 56, scan: 450 }
   };
   var ORDER = ['BTC', 'ETH', 'XLAYER', 'BSC', 'BASE', 'SOL', 'INK'];
   var DISPLAY = ['BTC', 'ETH', 'BSC', 'XLAYER', 'BASE', 'SOL', 'INK'];
@@ -1410,10 +1410,72 @@
   }
   function pct(a, p) { if (!a.length) return null; var b = a.slice().sort(function (x, y) { return x - y; }); return b[Math.min(b.length - 1, Math.floor(p / 100 * b.length))]; }
   var SOL_INFRA = { '11111111111111111111111111111111': 1, 'ComputeBudget111111111111111111111111111111': 1, 'TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA': 1, 'TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb': 1, 'ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL': 1, 'MemoSq4gqABAXKb96qnH8TysNcWxMyWCqXgDLGmfcHr': 1, 'Vote111111111111111111111111111111111111111': 1 };
-  var SOL_KNOWN = { '6EF8rrecthR5Dkzon8Nwu78hRvfCKubJ14M5uBEwF6P': 'pump.fun', 'pAMMBay6oceH9fJKBRHGP5D4bD4sWpmSwMn52FMfXEA': 'PumpSwap', 'JUP6LkbZbjS1jKKwapdHNy74zcZ3tLUZoi5QNyVTaV4': 'Jupiter v6', '675kPX9MHTjS2zt1qfr1NYHuzeLXfQM9H24wFSUt1Mp8': 'Raydium AMM v4', 'whirLbMiicVdio4qvUfM5KAg6Ct8VwpYzGff3uctyCc': 'Orca Whirlpool' };
+  var METAPLEX_CORE = 'CoREENxT6tW1HoK8ypY1SxRMZTcVPm7R94rH4PZNhX7d';
+  var SOL_KNOWN = { '6EF8rrecthR5Dkzon8Nwu78hRvfCKubJ14M5uBEwF6P': 'pump.fun', 'pAMMBay6oceH9fJKBRHGP5D4bD4sWpmSwMn52FMfXEA': 'PumpSwap', 'JUP6LkbZbjS1jKKwapdHNy74zcZ3tLUZoi5QNyVTaV4': 'Jupiter v6', '675kPX9MHTjS2zt1qfr1NYHuzeLXfQM9H24wFSUt1Mp8': 'Raydium AMM v4', 'CAMMCzo5YL8w4VFF8KVHrK22GGUsp5VTaW7grrKgrWqK': 'Raydium CLMM', 'whirLbMiicVdio4qvUfM5KAg6Ct8VwpYzGff3uctyCc': 'Orca Whirlpool', 'LBUZKhRxPF3XUpBCjp4YzTKgLccjZhTSDM9YuVaPwxo': 'Meteora DLMM' };
+  SOL_KNOWN[METAPLEX_CORE] = 'Metaplex Core';
+  var B58 = '123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz';
+  function b58decode(str) {
+    if (!str) return [];
+    var bytes = [0];
+    for (var i = 0; i < str.length; i++) {
+      var val = B58.indexOf(str.charAt(i));
+      if (val < 0) return [];
+      var carry = val;
+      for (var j = 0; j < bytes.length; j++) { carry += bytes[j] * 58; bytes[j] = carry & 255; carry >>= 8; }
+      while (carry > 0) { bytes.push(carry & 255); carry >>= 8; }
+    }
+    var zeros = 0;
+    for (var z = 0; z < str.length && str.charAt(z) === '1'; z++) zeros++;
+    var out = new Array(zeros + bytes.length);
+    for (var k = 0; k < zeros; k++) out[k] = 0;
+    for (var m = 0; m < bytes.length; m++) out[out.length - 1 - m] = bytes[m];
+    return out;
+  }
+  function solKeyOf(k) { return typeof k === 'string' ? k : (k && k.pubkey); }
+  function solResolveKeys(msg, meta) {
+    var base = (msg.accountKeys || []).map(solKeyOf).filter(Boolean);
+    var loaded = meta && meta.loadedAddresses ? meta.loadedAddresses : null;
+    if (!loaded) return base;
+    return base.concat((loaded.writable || []).map(solKeyOf).filter(Boolean), (loaded.readonly || []).map(solKeyOf).filter(Boolean));
+  }
+  function coreCollectionFromIx(keys, ix) {
+    if (!ix || !ix.accounts || ix.accounts.length < 2) return null;
+    var bytes = typeof ix.data === 'string' ? b58decode(ix.data) : [];
+    var disc = bytes.length ? bytes[0] : null;
+    if (disc !== 0 && disc !== 20) return null;
+    var coll = keys[ix.accounts[1]];
+    if (!coll || coll === METAPLEX_CORE || coll === '11111111111111111111111111111111') return null;
+    return coll;
+  }
+  function selectSolCandidates(programs, coreCollections) {
+    var list = (programs || []).filter(function (p) { return p && !SOL_INFRA[p.program]; });
+    var byPrio = list.slice().sort(function (a, b) { return (b.prio || 0) - (a.prio || 0) || (b.txCount || 0) - (a.txCount || 0); });
+    var top3 = byPrio.slice(0, 3);
+    var topSet = {};
+    top3.forEach(function (p) { topSet[p.program] = 1; });
+    function signerN(p) { return Object.keys(p.signers || {}).length; }
+    var extras = list.filter(function (p) {
+      if (!p.program || topSet[p.program] || p.program === METAPLEX_CORE) return false;
+      return signerN(p) >= 10 && (p.txCount || 0) >= 8;
+    }).sort(function (a, b) { return signerN(b) - signerN(a) || (b.txCount || 0) - (a.txCount || 0); }).slice(0, 5);
+    var collKeep = (coreCollections || []).filter(function (c) {
+      return c && c.collection && (signerN(c) >= 3 || (c.txCount || 0) >= 3);
+    }).sort(function (a, b) { return signerN(b) - signerN(a) || (b.txCount || 0) - (a.txCount || 0); }).slice(0, 8).map(function (c) {
+      return { program: c.collection, txCount: c.txCount || 0, prio: c.prio || 0, signers: c.signers || {}, known: 'Metaplex Core 合集', coreCollection: true };
+    });
+    var haveColl = collKeep.length > 0;
+    var out = [], seen = {};
+    top3.concat(extras).forEach(function (p) {
+      if (!p.program || seen[p.program]) return;
+      if (haveColl && p.program === METAPLEX_CORE) return;
+      seen[p.program] = 1; out.push(p);
+    });
+    collKeep.forEach(function (c) { if (seen[c.program]) return; seen[c.program] = 1; out.push(c); });
+    return out;
+  }
   async function readSOL() {
     var slot = await rpc(CHAINS.SOL.rpcs, 'getSlot', [{ commitment: 'confirmed' }]);
-    var prios = [], prog = {}, got = 0, s = slot - 3, tries = 0;
+    var prios = [], prog = {}, colls = {}, got = 0, s = slot - 3, tries = 0;
     while (got < 2 && tries < 8) {
       tries++;
       var b = null;
@@ -1427,17 +1489,36 @@
         var prio = Math.max(0, (meta.fee || 0) - 5000 * nsig);
         prios.push(prio);
         if (meta.err) return;
-        var keys = msg.accountKeys || [], set = {};
-        (msg.instructions || []).forEach(function (ix) { var kk = keys[ix.programIdIndex]; if (kk) set[typeof kk === 'string' ? kk : kk.pubkey] = 1; });
+        var keys = solResolveKeys(msg, meta), set = {};
+        var allIxs = (msg.instructions || []).slice();
+        (meta.innerInstructions || []).forEach(function (inner) {
+          (inner.instructions || []).forEach(function (ix) { allIxs.push(ix); });
+        });
+        allIxs.forEach(function (ix) {
+          var kk = keys[ix.programIdIndex];
+          if (!kk) return;
+          set[kk] = 1;
+          if (kk === METAPLEX_CORE) {
+            var coll = coreCollectionFromIx(keys, ix);
+            if (coll) {
+              var cst = colls[coll] || { collection: coll, txCount: 0, prio: 0, signers: {} };
+              cst.txCount++; cst.prio += prio;
+              if (keys[0]) cst.signers[keys[0]] = 1;
+              colls[coll] = cst;
+            }
+          }
+        });
         Object.keys(set).forEach(function (p) {
           var st = prog[p] || { program: p, txCount: 0, prio: 0, signers: {} };
           st.txCount++; st.prio += prio; prog[p] = st;
-          if (keys[0]) { var sk = typeof keys[0] === 'string' ? keys[0] : keys[0].pubkey; if (sk) st.signers[sk] = 1; }
+          if (keys[0]) st.signers[keys[0]] = 1;
         });
       });
     }
     if (!got) throw new Error('Solana 区块读取失败');
-    return { gas: pct(prios, 90), median: pct(prios, 50), programs: Object.keys(prog).map(function (p) { return prog[p]; }).sort(function (a, b) { return b.prio - a.prio; }) };
+    var programs = Object.keys(prog).map(function (p) { return prog[p]; }).sort(function (a, b) { return b.prio - a.prio; });
+    var coreCollections = Object.keys(colls).map(function (c) { return colls[c]; });
+    return { gas: pct(prios, 90), median: pct(prios, 50), programs: programs, coreCollections: coreCollections };
   }
 
   function detectSpike(cur, hist, o) {
@@ -1467,8 +1548,8 @@
       var ua = false, ur = '';
       if (utils.length >= 4) {
         var mu = median(utils);
-        if (r.util >= 0.025 && r.util >= mu * 2.2) { ua = true; ur = '区块利用率异动（基线 ' + fmtNum(mu) + ' → 当前 ' + fmtNum(r.util) + '）'; }
-        else if (r.util >= 0.05) { ua = true; ur = '区块利用率偏高 ' + fmtNum(r.util); }
+        if (r.util >= 0.020 && r.util >= mu * 2.0) { ua = true; ur = '区块利用率异动（基线 ' + fmtNum(mu) + ' → 当前 ' + fmtNum(r.util) + '）'; }
+        else if (r.util >= 0.04) { ua = true; ur = '区块利用率偏高 ' + fmtNum(r.util); }
       }
       return { anomaly: g.anomaly || ua, reason: [g.anomaly ? g.reason : null, ua ? ur : null].filter(Boolean).join('；') || g.reason, baseline: g.baseline };
     }
@@ -1935,6 +2016,23 @@
       proj.discovered = true;
       proj.baselineAddrs = Object.assign({}, proj.seenAddrs);
       proj.checksAfterDiscover = 0;
+      if (proj.kind === "NFT" || proj.kind === "OTHER") {
+        var firstTotal = Object.keys(proj.seenAddrs || {}).length;
+        var firstNeed = (proj.kind === "NFT") ? FIRST_ADDR_DELTA_NFT : FIRST_ADDR_DELTA;
+        if (firstTotal >= firstNeed) {
+          proj.firstAlert = {
+            t: Date.now(),
+            uniqueCount: firstTotal,
+            newSinceBaseline: firstTotal,
+            addrs: Object.assign({}, proj.seenAddrs)
+          };
+          proj.checksAfterFirst = 0;
+          out.push({
+            n: 1,
+            reason: "第一次看到时已有唯一地址 " + firstTotal + " 个（阈值 ≥" + firstNeed + "），当前累计 " + firstTotal + " 个唯一地址"
+          });
+        }
+      }
       return out;
     }
     if (!proj.firstAlert) {
@@ -2504,22 +2602,25 @@
     var tr = trackers[k];
     if (!tr) return;
     var now = Date.now();
-    var ps = (reading.programs || []).filter(function (p) { return !SOL_INFRA[p.program]; }).slice(0, 3);
+    var ps = selectSolCandidates(reading.programs || [], reading.coreCollections || []);
     var seen = {};
     for (var i = 0; i < ps.length; i++) {
       var p = ps[i];
       seen[p.program] = 1;
-      var known = SOL_KNOWN[p.program];
+      var known = p.known || SOL_KNOWN[p.program];
       var kind = 'OTHER';
       if (known && /pump|raydium|orca|jupiter|meteora/i.test(known)) kind = 'TOKEN';
+      var isCoreColl = !!p.coreCollection;
       var proj = ensureProject(tr, p.program, {
         address: p.program,
         kind: kind,
-        name: known ? known + '（程序）' : null,
+        name: isCoreColl ? 'Metaplex Core 合集' : (known ? known + '（程序）' : null),
         mintSite: null,
         twitter: null,
         explorer: 'https://solscan.io/account/' + p.program,
-        summary: 'Solana 程序级归因；程序 ≠ 具体 mint 项目，分类可能不准'
+        summary: isCoreColl
+          ? 'Metaplex Core 按合集拆分跟踪；合集地址可在 Solscan 打开'
+          : 'Solana 程序级归因；程序 ≠ 具体 mint 项目，分类可能不准'
       });
       mergeSeen(proj, p.signers || {});
       if (kind === 'TOKEN') {
@@ -2538,7 +2639,7 @@
     });
     pruneDropped(tr);
     tr.lastScanAt = now;
-    tr.status = '监测中：Solana 程序级跟踪 ' + Object.keys(tr.projects).length + ' 个（未达标只显示、不报警；分类可信度有限）';
+    tr.status = '监测中：Solana 候选 ' + Object.keys(tr.projects).length + ' 个（优先费前3+低费高活跃+Core合集；未达标只显示、不报警）';
   }
 
   function parseInscriptionBody(witnessHex) {
