@@ -1,6 +1,29 @@
 {
   "items": [
     {
+      "id": "ETH-0x06450dee7fd2fb8e39061434babcfc05599a6fb8-a1-1798125189852",
+      "title": "代币 · 第1次报警",
+      "graded": true,
+      "alertN": 1,
+      "triggerReason": "相对异动开始价上涨 21.2%（起点 $3.183e-9 → 现价 $3.859e-9，阈值 ≥20%；流动性 $72590）",
+      "chain": "ETH",
+      "chainLabel": "Ethereum 主网",
+      "timeShanghai": "2026/12/24 23:13:09",
+      "timeUtc": "2026-12-24T15:13:09.852Z",
+      "gas": 0.635680908,
+      "unit": "gwei",
+      "baseline": 0.089632368,
+      "spikeReason": "相对中位数×2（基线 0.0896 → 当前 0.6357）；绝对抬升 ≥ 0.0500（基线 0.0896）；较上次跳涨（0.0816 → 0.6357）；区块利用率偏高 1.000",
+      "project": "XEN Crypto（XEN）",
+      "mintSite": "未找到",
+      "oneLiner": "相对异动开始价上涨 21.2%（起点 $3.183e-9 → 现价 $3.859e-9，阈值 ≥20%；流动性 $72590）。项目：XEN Crypto（XEN）（代币）。",
+      "supply": "现价 $3.859e-9",
+      "explorer": "https://etherscan.io/address/0x06450dee7fd2fb8e39061434babcfc05599a6fb8",
+      "kind": "TOKEN",
+      "contract": "0x06450dee7fd2fb8e39061434babcfc05599a6fb8",
+      "twitter": null
+    },
+    {
       "id": "BSC-0xd29eeae5cbca6c51c86c743beb9b3b62f70fae43-a2-1797753615564",
       "title": "代币 · 第2次报警",
       "graded": true,
