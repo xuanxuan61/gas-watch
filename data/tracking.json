@@ -701,7 +701,7 @@
         "firstAlert": null,
         "secondAlert": null,
         "priceStart": 1.001,
-        "priceNow": 1.00084,
+        "priceNow": 1.00088,
         "priceUnknown": false,
         "address": "0xdc035d45d973e3ec169d2276ddab16f1e407384f",
         "kind": "TOKEN",
@@ -716,7 +716,7 @@
         "honeypot": false,
         "unrenounced": false,
         "priceBogus": false,
-        "liquidityUsd": 100203057.53,
+        "liquidityUsd": 100202853.32,
         "priceBootstrapped": true
       },
       "0xcbb7c0000ab88b473b1f5afd9ef808440eed33bf": {
@@ -828,7 +828,7 @@
         "firstAlert": null,
         "secondAlert": null,
         "priceStart": 92.67,
-        "priceNow": 94.12,
+        "priceNow": 94.31,
         "priceUnknown": false,
         "address": "0x7fc66500c84a76ad7e9c93437bfc5ac33e2ddae9",
         "kind": "TOKEN",
@@ -843,7 +843,7 @@
         "honeypot": false,
         "unrenounced": false,
         "priceBogus": false,
-        "liquidityUsd": 4449823.3,
+        "liquidityUsd": 4467658.77,
         "priceBootstrapped": true
       },
       "0x8abbda19698cd81cd2931d21874175906cce70a0": {
@@ -919,7 +919,7 @@
         "supply": null,
         "explorer": "https://etherscan.io/address/0xbeef007ecfbfdf9b919d0050821a9b6dbd634ff0",
         "priceToken": "0xbeef007ecfbfdf9b919d0050821a9b6dbd634ff0",
-        "totalSupply": "127232278934313265336016207",
+        "totalSupply": "126862783157882216482435186",
         "honeypot": true,
         "unrenounced": true
       },
@@ -1112,7 +1112,7 @@
         },
         "secondAlert": null,
         "priceStart": 3.183e-9,
-        "priceNow": 4.047e-9,
+        "priceNow": 3.905e-9,
         "priceUnknown": false,
         "address": "0x06450dee7fd2fb8e39061434babcfc05599a6fb8",
         "kind": "TOKEN",
@@ -1126,7 +1126,7 @@
         "honeypot": false,
         "unrenounced": false,
         "priceBogus": false,
-        "liquidityUsd": 58986.96,
+        "liquidityUsd": 59711.51,
         "priceBootstrapped": true
       },
       "0x5210a84b198bd3aad547637a1e67ccc218600b54": {
@@ -1235,7 +1235,7 @@
         },
         "secondAlert": null,
         "priceStart": 0.0001666,
-        "priceNow": 0.0001118,
+        "priceNow": 0.0001184,
         "priceUnknown": false,
         "address": "0xc39f6805baec6907a436f34cacd8c143eb702d60",
         "kind": "TOKEN",
@@ -1249,7 +1249,7 @@
         "honeypot": false,
         "unrenounced": false,
         "priceBogus": false,
-        "liquidityUsd": 19090.79,
+        "liquidityUsd": 19724.68,
         "priceBootstrapped": true
       },
       "0xd40fa56898ff685e6f4854ee938508bbf2131cfd": {
@@ -1342,7 +1342,7 @@
         "firstAlert": null,
         "secondAlert": null,
         "priceStart": 0.378,
-        "priceNow": 0.3494,
+        "priceNow": 0.3493,
         "priceUnknown": false,
         "address": "0xfe0c30065b384f05761f15d0cc899d4f9f9cc0eb",
         "kind": "TOKEN",
@@ -1356,7 +1356,7 @@
         "honeypot": false,
         "unrenounced": false,
         "priceBogus": false,
-        "liquidityUsd": 553831.06,
+        "liquidityUsd": 562531.12,
         "priceBootstrapped": true
       },
       "0x72dfb2e44f59c5ad2bafe84314e5b99a7cd5075e": {
@@ -4241,7 +4241,7 @@
         "name": "Vestra Dividend Collection（VDC）",
         "mintSite": null,
         "twitter": null,
-        "supply": "总量未知 · 已铸造 19907",
+        "supply": "总量未知 · 已铸造 22229",
         "explorer": "https://etherscan.io/address/0x2a0de94900e1306c0fc3a5d0a2d87f3fa0c12d12",
         "priceToken": "0x2a0de94900e1306c0fc3a5d0a2d87f3fa0c12d12",
         "totalSupply": "14745",
@@ -4490,7 +4490,7 @@
         "baselineAddrs": {
           "0x324cb0c42226d6f72fa4991095a58c2fde1c9e4d": 1
         },
-        "checksAfterDiscover": 0
+        "checksAfterDiscover": 1
       },
       "0x57e114b691db790c35207b2e685d4a43181e6061": {
         "key": "0x57e114b691db790c35207b2e685d4a43181e6061",
@@ -4535,7 +4535,7 @@
         "baselineAddrs": {
           "0xaa00813ec2f91644e3486e48d26e8ef57236233a": 1
         },
-        "checksAfterDiscover": 0
+        "checksAfterDiscover": 1
       },
       "0x505c5de0db4f10f91135703ebc5d9aa9109d7a22": {
         "key": "0x505c5de0db4f10f91135703ebc5d9aa9109d7a22",
@@ -4595,10 +4595,70 @@
         "totalSupply": "1000000000000",
         "honeypot": true,
         "unrenounced": true
+      },
+      "0x481bbc4f925329d1b1577f4e4fd957511da2b0d1": {
+        "key": "0x481bbc4f925329d1b1577f4e4fd957511da2b0d1",
+        "events": [],
+        "firstAlert": null,
+        "secondAlert": null,
+        "priceStart": null,
+        "priceNow": null,
+        "priceUnknown": true,
+        "address": "0x481bbc4f925329d1b1577f4e4fd957511da2b0d1",
+        "kind": "TOKEN",
+        "name": "UСDT",
+        "mintSite": null,
+        "twitter": null,
+        "supply": null,
+        "explorer": "https://etherscan.io/address/0x481bbc4f925329d1b1577f4e4fd957511da2b0d1",
+        "priceToken": "0x481bbc4f925329d1b1577f4e4fd957511da2b0d1",
+        "totalSupply": "1000000000000000000000000",
+        "honeypot": true,
+        "unrenounced": true
+      },
+      "0x999177e0ee827c3b74f1ba0c2440f77023b15299": {
+        "key": "0x999177e0ee827c3b74f1ba0c2440f77023b15299",
+        "events": [],
+        "firstAlert": null,
+        "secondAlert": null,
+        "priceStart": null,
+        "priceNow": null,
+        "priceUnknown": true,
+        "address": "0x999177e0ee827c3b74f1ba0c2440f77023b15299",
+        "kind": "TOKEN",
+        "name": "ꓴ឵ՏᎠ឵Ⲧ",
+        "mintSite": null,
+        "twitter": null,
+        "supply": null,
+        "explorer": "https://etherscan.io/address/0x999177e0ee827c3b74f1ba0c2440f77023b15299",
+        "priceToken": "0x999177e0ee827c3b74f1ba0c2440f77023b15299",
+        "totalSupply": "97071875962553520",
+        "honeypot": true,
+        "unrenounced": true
+      },
+      "0xcbadf7971c5ffad5e1ebc484043a7a0b08e70276": {
+        "key": "0xcbadf7971c5ffad5e1ebc484043a7a0b08e70276",
+        "events": [],
+        "firstAlert": null,
+        "secondAlert": null,
+        "priceStart": null,
+        "priceNow": null,
+        "priceUnknown": true,
+        "address": "0xcbadf7971c5ffad5e1ebc484043a7a0b08e70276",
+        "kind": "TOKEN",
+        "name": "Tether USD（USDT）",
+        "mintSite": null,
+        "twitter": null,
+        "supply": null,
+        "explorer": "https://etherscan.io/address/0xcbadf7971c5ffad5e1ebc484043a7a0b08e70276",
+        "priceToken": "0xcbadf7971c5ffad5e1ebc484043a7a0b08e70276",
+        "totalSupply": "80279376348628200",
+        "honeypot": true,
+        "unrenounced": true
       }
     },
-    "lastAnomalyAt": 1798280977002,
-    "status": "监测中 · 项目 108（前4+已跟踪继续累计；未达标不写入告警）"
+    "lastAnomalyAt": 1798303058086,
+    "status": "监测中 · 项目 111（前4+已跟踪继续累计；未达标不写入告警）"
   },
   "BTC": {
     "startedAt": 1797459309032,
@@ -4671,35 +4731,31 @@
         "checksAfterDiscover": 3,
         "checksAfterFirst": 5,
         "seenAddrs": {
-          "bc1pfeessrawgf": 1,
-          "bc1q9p4urkefzj3znphw330a4uymznkdsfjmxesscu": 1,
-          "bc1qqfu5q24tyvfdg0nac5fp7sd58vfnv0zszznu78": 1,
-          "bc1p02q4td5mvgwhmk57xn9ufsjws7arwc9w0v6gk42k0el90rda7evqp4pl69": 1,
-          "bc1qwywmtladjhj05jslgtcuzpe3sq6c8pzallf7dz": 1,
-          "bc1pjhvylvmdz054axlnmdc5fh4zmhznv0djd77e8xal688rwawgg02sckp4gu": 1,
-          "bc1p7ngsspyzum6ge4vx3c0na66zdx32thf2z5uat738vp3tg58qv8qq9s49dc": 1,
-          "bc1puyxk0kk5d3gshacqmvvuw2qtzjudrywthsmctye6w9ea9vmf2tgq8egjal": 1,
-          "bc1p9kpqz34gchx3r2ts4s07xxfgtp6tx5d5dldzu7sv40jzash57kxslw5xvc": 1,
-          "bc1pw8cjc6x5l9e3f895nw2lygg4d42n43keeuglc0mftux7fskt04aq2cchhw": 1,
-          "bc1p5nynr43aeymf7ntswpevw5qc8ezy4lqpsej4z8vw0njz5872uadqp3vuej": 1,
-          "bc1qj2p8hfa9fzt2cezauyw7lnwuw5kg8jxysu8kxz": 1,
-          "bc1qdqpfn6xy84z4s8jdher3ddepwkhvlz2nctv7kh": 1,
-          "bc1q2grfep6unfw687nk2jgpw8f2cvm7z3mqw0up52": 1,
-          "bc1q0gk9sqzeh8csn23ap8tjz3yh2azvljyfjj8emw": 1,
-          "bc1q0nvfkjlxl3ujyufamfzcepxzstdrc76zhlfnmu": 1,
-          "bc1pwvtxldzczuh7qau037sr3vsfslajk50fcst70n9m7y69wlw3s6ss5lfh4m": 1,
+          "bc1pe2dy9pekr5zfj5s93lzdhjevswfnuu8g375zwejz4wza3s2y6rfsyufx54": 1,
+          "bc1p0lfpyxhy60dncakcghqwhpn7ntnj6tlvcz7ur3pau88pyztty2qsatuq55": 1,
+          "bc1qsrm59e7v6kzjvv434jajykjh75urlfquzymnd8": 1,
+          "bc1q6jdjut9vdk7anxl062cu7hg6ln0lsgad6z3yn0": 1,
+          "bc1q73x8563vmhn7mw4wnpfnara8u2yfwm49wzvq69": 1,
+          "bc1p7wx9jds3wtned6equu9p6sp6wpzuj8jrhfw3fm2cttndtxjq0cvszaur4w": 1,
+          "bc1pwjywsuvyrcqa5gqefyrrunpuxhzqtw7j74u2h4sxstnuc9nrejaqau5dkx": 1,
+          "bc1pwf22hxwys3nav2l9w3uadd49mx2hc69ctra56vg79h359gqzme3qg33y0h": 1,
+          "bc1pk6nv75fp4cav5zq3vrl98rwynq0e9lazqcygvqa2fqd6agnd95cskcz0kw": 1,
+          "3MxMswPqAKfSUTVGYqB3KMQjMjjRG9cRh7": 1,
+          "bc1p0nlpp36gvf0zakvzc9pfw5qsgq8j5624mgsdm7xxtgaxqkxf778qlwcupn": 1,
+          "bc1p50n9sksy5gwe6fgrxxsqfcp6ndsfjhykjqef64m8067hfadd9efqrhpp9k": 1,
+          "bc1p0jm3ucw8sh7edx37lw06ce9aaem09tcx2yr2zuenqr33hqce3lps67k0ns": 1,
+          "bc1prfhtln0632pqqn0enya4t4lys0hml8jd6cglxslayh8afujg9gqqdhefpy": 1,
+          "bc1prfxs2fca7ycgcvtky7hjekmm5g3zsxfgy0wddzw70ep9sxacju9qjqwvml": 1,
+          "bc1pt2r54pmrdm0e463fgx2hnhtyya5t97chkucx959fhq9eu9cpwhtqahcvm7": 1,
+          "bc1pvrnz8jz7x0em3cpzx6anm5csj0ru2ugsr2zzt7c9gwtxt3zj7ggs4psfeq": 1,
+          "bc1pz8zgk4day4td8ykdr7rjh050e3e0ra6g786x9t05mwpcux3ggmgsp2unk4": 1,
+          "bc1qraa4d7uw3qwmvjnmkmaz8nedesvfkvr7nw9qwm": 1,
           "bc1prrsnpmptyl56mht25tdt46cvmqtumz22jezgeja8wverl5h4r59q46n754": 1,
           "bc1qcaj3spjsmvhkfvn857mcdlhz42yp9rd82qhuu0": 1,
-          "bc1qsk5mp6rwf2pg3n93cju4ht7qara5rfalr05tqq": 1,
-          "bc1qvjqhpm4ehj9jwlcj76t4s3qcscu0cqyr5jmq7l": 1,
-          "bc1qaj562eg7majly4cn0s9hj4g5xqsa9wamxnsn8z": 1,
-          "bc1qnn3chkyq78m620hngn9hvj98tdnwgujxx8lqrq": 1,
-          "bc1qfcjmt4lj8jc74gchuv9p9tn0pslyswn7au6sdl": 1,
-          "bc1qraa4d7uw3qwmvjnmkmaz8nedesvfkvr7nw9qwm": 1,
-          "bc1qmjgfa4vgue7f6qcfatt3mm2vqe9c4ywzhp2yk6": 1,
-          "bc1qwrmw8rqvrwkcv74kxkvxsrss93g3h4m0zf5yru": 1,
-          "bc1qvx4vhxala2669fxd4s4807clyljt850yxvguuv": 1,
-          "bc1qrdtayv64k43csghp54a4zh0rw4ankyy0xvjeue": 1
+          "bc1qdqpfn6xy84z4s8jdher3ddepwkhvlz2nctv7kh": 1,
+          "bc1q0nvfkjlxl3ujyufamfzcepxzstdrc76zhlfnmu": 1,
+          "bc1qwywmtladjhj05jslgtcuzpe3sq6c8pzallf7dz": 1,
+          "bc1pfeessrawgf": 1
         }
       },
       "inscription:unknown": {
@@ -4727,68 +4783,18 @@
         "checksAfterDiscover": 2,
         "checksAfterFirst": 1,
         "seenAddrs": {
-          "bc1p8uuwhj456kr665v0kh68s2zf036zdeals54s9kxs6ax3ufjvgf2sfywwyd": 1,
-          "bc1p0ew798mzpdrx48d70xuz47wfzlpk9ucul4353ft9p9zvsps2q7ts3s2awj": 1,
-          "bc1p6hwgltekggjmz5zvx77cfks78kvxftx8t634dkdqyr7942jwyhgq3l7ajj": 1,
-          "bc1p2uwu8w74we8j3uj3c7wwy2kazha7kl737cvula2lg9h5nuas29tqrpznnq": 1,
-          "bc1ppx3l023mnq8xgnuhnac4uhrwj7v75p3yqf9hp3uum9yw70m6pafs76hels": 1,
-          "bc1pwvd24q5rphvsxyythe7y24ykntv44entt9622g365xs36yhjze4q75laed": 1,
-          "bc1p8hwak63xsyl34lzk7e2wclcdpp4vq86xz7pgwyld4yr53sdnwkaq4rsdwe": 1,
-          "bc1ptuznjplejvey8339dv70yz20cma22kes2qk8eahm62n5k55k520sx6rr67": 1,
-          "bc1p7fxp79tptuh4acqh676kt93crykaff9lhum6z00qlcu0zrxkenfsfp5y66": 1,
-          "bc1pkpyy9z0k6gk8dzgz3e5reqzu9klzazauk4my2sa08ddmcck55h7szvc9jy": 1,
-          "bc1pkh9l7t0jedregdapjehw5zj49n7sa4k7nxnjxxvvq4s3entxhf4qvl0ugl": 1,
-          "bc1pn4apvuzft67awfzvvwwusqw4nzgk84dzjjqacr9nuut0d4k25ttsew33pw": 1,
-          "bc1pq72sppqzn8crgalsya9hk4ahhx5ghetaqj5ejxlvp2j663782gpq9r4sj4": 1
+          "bc1p44fx5cn0zh65ufqt29merjnhzpeskhs87dqegmnqvmc9ylrs5v9q74md43": 1,
+          "bc1pwngpsjw57enu388lwfcnl8ekwukqnlw4jz259xelsuupja8dsj0sklydtp": 1,
+          "bc1p06quf0s8xu9m6yvjah7np0qhk0rzxkdekp5geu64uu8zpw3heqmsxz8qfq": 1,
+          "bc1ps9my3z0deyq7k9rf5yrcr7fzw0khuvtksrqntxcw2gmdufvyyjsqwf7vzw": 1,
+          "bc1p7nsfg8yexulnxshr6yj3gteu26zfke8cr9r870p69zejney7xhvs7g6ljl": 1,
+          "bc1pv738vzxz7jru4p3nyrj6yk625yrpsndegavgjvasww066c8w2pzq74uwa4": 1,
+          "bc1psvtn0jmt43zgdm9p39k2hy9e7whqa9e3tsm4rkyh27al06j54c6q8u3qmm": 1,
+          "bc1puvgp5ycg9purdstqxvu46afm9jd3v465mr9e2xtdtex8s0tc7uhsgzl723": 1,
+          "bc1pr0r9tuc3uf0ngl20tlldrr40x082xc70d4v3fm4rhfk8e02h3tsq40mrcd": 1,
+          "bc1pfer8patgcg879he5tqcgdjt8dwadudtt8t3uc6wt7mvdl79z9qtsg3nnrd": 1,
+          "bc1pjzh0kjr9p6lfysz4w625glvhdmnrea5dhj67y2h56k4w2gmasq6q32tylw": 1
         }
-      },
-      "BRC-20 mint:btс ": {
-        "key": "BRC-20 mint:btс ",
-        "events": [],
-        "firstAlert": null,
-        "secondAlert": null,
-        "priceStart": null,
-        "priceNow": null,
-        "priceUnknown": true,
-        "address": "BRC-20 mint:btс ",
-        "kind": "BTC",
-        "name": "btс （铭文）",
-        "mintSite": null,
-        "explorer": "https://mempool.space/block/981563",
-        "seenAddrs": {
-          "bc1pjeq3zqgd6xfq4r5765knrrjnf8tf7etsryt8dy5s4rl4z3ca3wpqn3l3n7": 1,
-          "bc1pnyyy2n2wgjwfsmj283uf0qhusufphtf6ymcnmed8gc0umaz8qx3sajgafh": 1
-        },
-        "discovered": true,
-        "baselineAddrs": {
-          "bc1pjeq3zqgd6xfq4r5765knrrjnf8tf7etsryt8dy5s4rl4z3ca3wpqn3l3n7": 1,
-          "bc1pnyyy2n2wgjwfsmj283uf0qhusufphtf6ymcnmed8gc0umaz8qx3sajgafh": 1
-        },
-        "checksAfterDiscover": 4
-      },
-      "BRC-20 mint:FТSS": {
-        "key": "BRC-20 mint:FТSS",
-        "events": [],
-        "firstAlert": null,
-        "secondAlert": null,
-        "priceStart": null,
-        "priceNow": null,
-        "priceUnknown": true,
-        "address": "BRC-20 mint:FТSS",
-        "kind": "BTC",
-        "name": "FТSS（铭文）",
-        "mintSite": null,
-        "explorer": "https://mempool.space/block/981563",
-        "seenAddrs": {
-          "bc1ph9ygg7g2kugm65m046usmzq85l5xfr9gl5ygxv68xt9923u7tdpsyjqly5": 1,
-          "bc1pnyyy2n2wgjwfsmj283uf0qhusufphtf6ymcnmed8gc0umaz8qx3sajgafh": 1
-        },
-        "discovered": true,
-        "baselineAddrs": {
-          "bc1ph9ygg7g2kugm65m046usmzq85l5xfr9gl5ygxv68xt9923u7tdpsyjqly5": 1,
-          "bc1pnyyy2n2wgjwfsmj283uf0qhusufphtf6ymcnmed8gc0umaz8qx3sajgafh": 1
-        },
-        "checksAfterDiscover": 4
       },
       "BRC-20 mint:LAVE": {
         "key": "BRC-20 mint:LAVE",
@@ -4810,7 +4816,7 @@
         "baselineAddrs": {
           "bc1p6c0vukpfef9ww48vxeshysh2l58tsvzp963s0h6k922c4x2699tq7tt2gl": 1
         },
-        "checksAfterDiscover": 1
+        "checksAfterDiscover": 2
       },
       "铭文 JSON:sealprotocol.x": {
         "key": "铭文 JSON:sealprotocol.x",
@@ -4832,7 +4838,7 @@
         "baselineAddrs": {
           "bc1pjg2ly23rfnkxm9yxekr58zhlz3ldf078agvcgfpc2c6pfc5n3a2qegsvfs": 1
         },
-        "checksAfterDiscover": 1
+        "checksAfterDiscover": 2
       },
       "铭文 JSON:sealprotocol.uniworlds": {
         "key": "铭文 JSON:sealprotocol.uniworlds",
@@ -4854,7 +4860,7 @@
         "baselineAddrs": {
           "bc1phxtzgfd6jfasksf4e5l9ptztaj6cuy5rgvjm7v88g8vzysvm5x3srf6tmd": 1
         },
-        "checksAfterDiscover": 1
+        "checksAfterDiscover": 2
       },
       "BRC-20 mint:fl0ki": {
         "key": "BRC-20 mint:fl0ki",
@@ -4879,7 +4885,7 @@
           "bc1p0knyuxqajs2qetl4rw3j8deqwprjffmgw9gl8l6gxfep5w94cs3sea47wd": 1,
           "bc1pcfuc06l22rqdny22fus0v52zv5rhzshvsk9ys6yn65cczt2g3syqhj77h0": 1
         },
-        "checksAfterDiscover": 1
+        "checksAfterDiscover": 2
       },
       "铭文 JSON:sealprotocol.sat": {
         "key": "铭文 JSON:sealprotocol.sat",
@@ -4901,7 +4907,7 @@
         "baselineAddrs": {
           "bc1prd22xx8uyv6shgytrjangtm2t28dju6hzjl72dkkgqt2g69ylu8qcwx6a2": 1
         },
-        "checksAfterDiscover": 1
+        "checksAfterDiscover": 2
       },
       "Bitmap:Bitmap": {
         "key": "Bitmap:Bitmap",
@@ -4918,14 +4924,18 @@
         "explorer": "https://mempool.space/block/981676",
         "seenAddrs": {
           "bc1pph4z2e088vlcscn72r37hpehydp5sl25a2twzjfu8cj6kezzc2cs6vcjfx": 1,
-          "bc1pkgj62t6pjtprv39p9dh4tg8r6nrjlzpwdm2fkttsewfe0u4q80mqf7tvyz": 1
+          "bc1pkgj62t6pjtprv39p9dh4tg8r6nrjlzpwdm2fkttsewfe0u4q80mqf7tvyz": 1,
+          "bc1pd0ux3ketsg5dqm790t965dnp99jp39g66grye52j0le39j7quruqe08kae": 1,
+          "bc1phcflese8f76e4nrnky4h2kt0dwu2z3x38j8f6kpe9dwsm9qqtqkq4eckhu": 1,
+          "bc1p2t8nn2nqaqtwgmsf49k0wk47lkh7q22kqezlcgk5n24wtuv23z2q2ne0d9": 1,
+          "bc1p6lqyht76z055mynhxs35y9y8fdgh5dv8ck7ddlh7dxfw7fpjuaysa88xpe": 1
         },
         "discovered": true,
         "baselineAddrs": {
           "bc1pph4z2e088vlcscn72r37hpehydp5sl25a2twzjfu8cj6kezzc2cs6vcjfx": 1,
           "bc1pkgj62t6pjtprv39p9dh4tg8r6nrjlzpwdm2fkttsewfe0u4q80mqf7tvyz": 1
         },
-        "checksAfterDiscover": 0
+        "checksAfterDiscover": 1
       },
       "BRC-20 mint:mooner": {
         "key": "BRC-20 mint:mooner",
@@ -4947,11 +4957,11 @@
         "baselineAddrs": {
           "bc1p44wahrca2ja8guwjxqt3jw79jtey3aysllh7dcjgqc2nkpqlwqsqxnnm34": 1
         },
-        "checksAfterDiscover": 0
+        "checksAfterDiscover": 1
       }
     },
-    "lastAnomalyAt": 1798280965168,
-    "status": "监测中 · BTC 簇 14（唯一地址分级；未达标不报警）"
+    "lastAnomalyAt": 1798302982616,
+    "status": "监测中 · BTC 簇 12（唯一地址分级；未达标不报警）"
   },
   "SOL": {
     "startedAt": 1797560110559,
@@ -5047,42 +5057,6 @@
         "explorer": "https://solscan.io/account/CAMMCzo5YL8w4VFF8KVHrK22GGUsp5VTaW7grrKgrWqK",
         "priceBootstrapped": true
       },
-      "ENFJAVp6hQWbzCbdRm69pUnuAmLgKPy18DiNg8fEDve8": {
-        "key": "ENFJAVp6hQWbzCbdRm69pUnuAmLgKPy18DiNg8fEDve8",
-        "events": [],
-        "firstAlert": null,
-        "secondAlert": null,
-        "priceStart": null,
-        "priceNow": null,
-        "priceUnknown": true,
-        "address": "ENFJAVp6hQWbzCbdRm69pUnuAmLgKPy18DiNg8fEDve8",
-        "kind": "OTHER",
-        "name": null,
-        "mintSite": null,
-        "explorer": "https://solscan.io/account/ENFJAVp6hQWbzCbdRm69pUnuAmLgKPy18DiNg8fEDve8",
-        "seenAddrs": {},
-        "discovered": true,
-        "baselineAddrs": {},
-        "checksAfterDiscover": 4
-      },
-      "L2TExMFKdjpN9kozasaurPirfHy9P8sbXoAN1qA3S95": {
-        "key": "L2TExMFKdjpN9kozasaurPirfHy9P8sbXoAN1qA3S95",
-        "events": [],
-        "firstAlert": null,
-        "secondAlert": null,
-        "priceStart": null,
-        "priceNow": null,
-        "priceUnknown": true,
-        "address": "L2TExMFKdjpN9kozasaurPirfHy9P8sbXoAN1qA3S95",
-        "kind": "OTHER",
-        "name": null,
-        "mintSite": null,
-        "explorer": "https://solscan.io/account/L2TExMFKdjpN9kozasaurPirfHy9P8sbXoAN1qA3S95",
-        "seenAddrs": {},
-        "discovered": true,
-        "baselineAddrs": {},
-        "checksAfterDiscover": 4
-      },
       "term9YPb9mzAsABaqN71A4xdbxHmpBNZavpBiQKZzN3": {
         "key": "term9YPb9mzAsABaqN71A4xdbxHmpBNZavpBiQKZzN3",
         "events": [],
@@ -5099,10 +5073,46 @@
         "seenAddrs": {},
         "discovered": true,
         "baselineAddrs": {},
-        "checksAfterDiscover": 3
+        "checksAfterDiscover": 4
+      },
+      "FLASHX8DrLbgeR8FcfNV1F5krxYcYMUdBkrP1EPBtxB9": {
+        "key": "FLASHX8DrLbgeR8FcfNV1F5krxYcYMUdBkrP1EPBtxB9",
+        "events": [],
+        "firstAlert": null,
+        "secondAlert": null,
+        "priceStart": null,
+        "priceNow": null,
+        "priceUnknown": true,
+        "address": "FLASHX8DrLbgeR8FcfNV1F5krxYcYMUdBkrP1EPBtxB9",
+        "kind": "OTHER",
+        "name": null,
+        "mintSite": null,
+        "explorer": "https://solscan.io/account/FLASHX8DrLbgeR8FcfNV1F5krxYcYMUdBkrP1EPBtxB9",
+        "seenAddrs": {},
+        "discovered": true,
+        "baselineAddrs": {},
+        "checksAfterDiscover": 0
+      },
+      "pfeeUxB6jkeY1Hxd7CsFCAjcbHA9rWtchMGdZ6VojVZ": {
+        "key": "pfeeUxB6jkeY1Hxd7CsFCAjcbHA9rWtchMGdZ6VojVZ",
+        "events": [],
+        "firstAlert": null,
+        "secondAlert": null,
+        "priceStart": null,
+        "priceNow": null,
+        "priceUnknown": true,
+        "address": "pfeeUxB6jkeY1Hxd7CsFCAjcbHA9rWtchMGdZ6VojVZ",
+        "kind": "OTHER",
+        "name": null,
+        "mintSite": null,
+        "explorer": "https://solscan.io/account/pfeeUxB6jkeY1Hxd7CsFCAjcbHA9rWtchMGdZ6VojVZ",
+        "seenAddrs": {},
+        "discovered": true,
+        "baselineAddrs": {},
+        "checksAfterDiscover": 0
       }
     },
-    "lastAnomalyAt": 1798280951815,
+    "lastAnomalyAt": 1798302984462,
     "status": "监测中 · Solana 程序 9（唯一签名者分级；未达标不报警）"
   },
   "BSC": {
@@ -7287,7 +7297,7 @@
           "0xa5bbce81acdbb8041752301a6170cb0cbcbddbcc": 1,
           "0x6c4ebd410c1954442d3741b54997bebc1d58709f": 1
         },
-        "checksAfterDiscover": 0
+        "checksAfterDiscover": 1
       },
       "0x2184c48956cb2cb568d8ffc2329c4718faeab1ed": {
         "key": "0x2184c48956cb2cb568d8ffc2329c4718faeab1ed",
@@ -7308,10 +7318,70 @@
         "totalSupply": "1000000000000000000000000000000",
         "honeypot": true,
         "unrenounced": true
+      },
+      "0x2bab005b79d0c8d1fdd0c0e0dd7149a08ac314e6": {
+        "key": "0x2bab005b79d0c8d1fdd0c0e0dd7149a08ac314e6",
+        "events": [],
+        "firstAlert": null,
+        "secondAlert": null,
+        "priceStart": null,
+        "priceNow": null,
+        "priceUnknown": true,
+        "address": "0x2bab005b79d0c8d1fdd0c0e0dd7149a08ac314e6",
+        "kind": "TOKEN",
+        "name": "中国银行",
+        "mintSite": null,
+        "twitter": null,
+        "supply": null,
+        "explorer": "https://bscscan.com/address/0x2bab005b79d0c8d1fdd0c0e0dd7149a08ac314e6",
+        "priceToken": "0x2bab005b79d0c8d1fdd0c0e0dd7149a08ac314e6",
+        "totalSupply": "10000000000000000000000000000000",
+        "implementation": "0x920d5ecb09a8739bbb0dab1197aeaea43d158eb1",
+        "honeypot": true
+      },
+      "0xcf3f03da1755ef946fb36ccfb881dd559db3b6a0": {
+        "key": "0xcf3f03da1755ef946fb36ccfb881dd559db3b6a0",
+        "events": [],
+        "firstAlert": null,
+        "secondAlert": null,
+        "priceStart": null,
+        "priceNow": null,
+        "priceUnknown": true,
+        "address": "0xcf3f03da1755ef946fb36ccfb881dd559db3b6a0",
+        "kind": "TOKEN",
+        "name": "TrumpCash（TRU）",
+        "mintSite": null,
+        "twitter": null,
+        "supply": null,
+        "explorer": "https://bscscan.com/address/0xcf3f03da1755ef946fb36ccfb881dd559db3b6a0",
+        "priceToken": "0xcf3f03da1755ef946fb36ccfb881dd559db3b6a0",
+        "totalSupply": "100000000000000000000000000000",
+        "honeypot": true,
+        "unrenounced": true
+      },
+      "0xfb6b0ed3040049d23e5a23f46d773ee4b7236576": {
+        "key": "0xfb6b0ed3040049d23e5a23f46d773ee4b7236576",
+        "events": [],
+        "firstAlert": null,
+        "secondAlert": null,
+        "priceStart": null,
+        "priceNow": null,
+        "priceUnknown": true,
+        "address": "0xfb6b0ed3040049d23e5a23f46d773ee4b7236576",
+        "kind": "TOKEN",
+        "name": "🐸智能金融",
+        "mintSite": null,
+        "twitter": null,
+        "supply": null,
+        "explorer": "https://bscscan.com/address/0xfb6b0ed3040049d23e5a23f46d773ee4b7236576",
+        "priceToken": "0xfb6b0ed3040049d23e5a23f46d773ee4b7236576",
+        "totalSupply": "1000000000000000000000000000",
+        "honeypot": true,
+        "unrenounced": true
       }
     },
-    "lastAnomalyAt": 1798280968198,
-    "status": "监测中 · 项目 83（前4+已跟踪继续累计；未达标不写入告警）"
+    "lastAnomalyAt": 1798302996633,
+    "status": "监测中 · 项目 86（前4+已跟踪继续累计；未达标不写入告警）"
   },
   "XLAYER": {
     "startedAt": 1798047444496,
@@ -7471,7 +7541,7 @@
         "supply": null,
         "explorer": "https://www.okx.com/web3/explorer/xlayer/address/0x4ae46a509f6b1d9056937ba4500cb143933d2dc8",
         "priceToken": "0x4ae46a509f6b1d9056937ba4500cb143933d2dc8",
-        "totalSupply": "1056505257488201",
+        "totalSupply": "1056609538230166",
         "implementation": "0x50607322caa9ce5c27b8cc403c476838caaa9202",
         "honeypot": true,
         "unrenounced": true
@@ -7492,7 +7562,7 @@
         "supply": null,
         "explorer": "https://www.okx.com/web3/explorer/xlayer/address/0xe538905cf8410324e03a5a23c1c177a474d59b2b",
         "priceToken": "0xe538905cf8410324e03a5a23c1c177a474d59b2b",
-        "totalSupply": "287966554216017533090488",
+        "totalSupply": "288448402267352035475165",
         "honeypot": true
       },
       "0x779ded0c9e1022225f8e0630b35a9b54be713736": {
@@ -7511,7 +7581,7 @@
         "supply": null,
         "explorer": "https://www.okx.com/web3/explorer/xlayer/address/0x779ded0c9e1022225f8e0630b35a9b54be713736",
         "priceToken": "0x779ded0c9e1022225f8e0630b35a9b54be713736",
-        "totalSupply": "67625049458266",
+        "totalSupply": "68217073708084",
         "implementation": "0x1ec7df9e74be05cb5a456aca2dc1ac2cec9ab6a3",
         "honeypot": true,
         "unrenounced": true
@@ -7532,7 +7602,7 @@
         "supply": null,
         "explorer": "https://www.okx.com/web3/explorer/xlayer/address/0x7486be2576aa02b6ce475faeab83d88ddd6b3243",
         "priceToken": "0x7486be2576aa02b6ce475faeab83d88ddd6b3243",
-        "totalSupply": "8365495205320000",
+        "totalSupply": "8366419121270000",
         "implementation": "0xd88fef2a17445111f91238019943e87a71f65bea",
         "honeypot": true
       },
@@ -7636,7 +7706,7 @@
         "supply": null,
         "explorer": "https://www.okx.com/web3/explorer/xlayer/address/0xc6ac150c7e9d82c64c7b67e217f9eefa9d8ee132",
         "priceToken": "0xc6ac150c7e9d82c64c7b67e217f9eefa9d8ee132",
-        "totalSupply": "8551782860000",
+        "totalSupply": "15165282320000",
         "honeypot": true
       },
       "0x60b7c209b07ead80c1d78dfff64da87d230e7777": {
@@ -7797,7 +7867,8 @@
           "0xdd733b73dfc58170a9096388c02add6d375355ad": 1
         },
         "checksAfterDiscover": 2,
-        "checksAfterFirst": 5
+        "checksAfterFirst": 6,
+        "secondWindowClosed": true
       },
       "0x4c1ae29c159838fc1b224636e28e086eb69101f7": {
         "key": "0x4c1ae29c159838fc1b224636e28e086eb69101f7",
@@ -7902,7 +7973,7 @@
           "0xeaa48e523e9ef6e8cb498d032628624c7905f094": 1,
           "0xc9b6655066538e6702faf6f9e034ec6c67915169": 1
         },
-        "checksAfterDiscover": 3
+        "checksAfterDiscover": 4
       },
       "0xa8ddb5cd96b5222afe198316e9a57caa642850d5": {
         "key": "0xa8ddb5cd96b5222afe198316e9a57caa642850d5",
@@ -7944,7 +8015,7 @@
         "honeypot": true
       }
     },
-    "lastAnomalyAt": 1798280959988,
+    "lastAnomalyAt": 1798302990632,
     "status": "监测中 · 项目 19（前4+已跟踪继续累计；未达标不写入告警）"
   },
   "INK": {
@@ -7964,7 +8035,7 @@
         "name": "Primordia（PRIM）",
         "mintSite": null,
         "twitter": null,
-        "supply": "总量未知 · 已铸造 1919",
+        "supply": "总量未知 · 已铸造 1934",
         "explorer": "https://explorer.inkonchain.com/address/0xcf485f69af7c7e797335279727263d1caade2134",
         "priceToken": "0xcf485f69af7c7e797335279727263d1caade2134",
         "totalSupply": "1598",
@@ -8511,7 +8582,7 @@
         },
         "secondAlert": null,
         "priceStart": 0.0005535,
-        "priceNow": 0.0005695,
+        "priceNow": 0.0004092,
         "priceUnknown": false,
         "address": "0x62c99fac20b33b5423fdf9226179e973a8353e36",
         "kind": "TOKEN",
@@ -8526,7 +8597,7 @@
         "honeypot": false,
         "unrenounced": false,
         "priceBogus": false,
-        "liquidityUsd": 55845.71,
+        "liquidityUsd": 47550.91,
         "priceBootstrapped": true
       },
       "0xfa86d16e2158b0c4d4c9ea04cec093cf9477cd38": {
@@ -8815,7 +8886,7 @@
         "supply": null,
         "explorer": "https://explorer.inkonchain.com/address/0xa8ddb5cd96b5222afe198316e9a57caa642850d5",
         "priceToken": "0xa8ddb5cd96b5222afe198316e9a57caa642850d5",
-        "totalSupply": "5916347054547711233253",
+        "totalSupply": "8028709726414482712557",
         "implementation": "0x9f5b00929db749a65481b7bfd14bd26d7596ed77",
         "honeypot": true,
         "unrenounced": true
@@ -8876,7 +8947,7 @@
           "0x931e7b7ed30d71b0f21eff7b3839b471df925520": 1,
           "0x594b3b0824a7ce59ad3bfaecb99c3d00644c5859": 1
         },
-        "checksAfterDiscover": 3
+        "checksAfterDiscover": 4
       },
       "0x0adc3cc0992af3b9b7c42c09773a0a31ea775438": {
         "key": "0x0adc3cc0992af3b9b7c42c09773a0a31ea775438",
@@ -9448,7 +9519,7 @@
         "name": "Open Inkmap（INKMAP）",
         "mintSite": null,
         "twitter": null,
-        "supply": "总量未知 · 已铸造 14494",
+        "supply": "总量未知 · 已铸造 14497",
         "explorer": "https://explorer.inkonchain.com/address/0x91997d9d53bb5906e7a73d31b30426c00e3b9f27",
         "priceToken": "0x91997d9d53bb5906e7a73d31b30426c00e3b9f27",
         "totalSupply": "11261",
@@ -9640,7 +9711,7 @@
           "0x2a5aff02d4c841e135d8037a1a112b7301d6ab81": 1,
           "0x8d62cda042e78ac99239c35313bf807cb185df0d": 1
         },
-        "checksAfterDiscover": 0
+        "checksAfterDiscover": 1
       },
       "0xd1df62213069081dbad7d22a6315084b8615aed6": {
         "key": "0xd1df62213069081dbad7d22a6315084b8615aed6",
@@ -9679,7 +9750,7 @@
           "0x74046078ad8cdea04fc2a7e829ac6e9b5e39cd3e": 1,
           "0x52e4778a82f94b0160f468dfd9a45dbe2b58d2da": 1
         },
-        "checksAfterDiscover": 0
+        "checksAfterDiscover": 1
       },
       "0x5e83005af5d13d1b90a427c9a33eb0451f7cdcb6": {
         "key": "0x5e83005af5d13d1b90a427c9a33eb0451f7cdcb6",
@@ -9699,9 +9770,140 @@
         "priceToken": "0x5e83005af5d13d1b90a427c9a33eb0451f7cdcb6",
         "totalSupply": "971902851453320385403597087",
         "honeypot": true
+      },
+      "0xc7ed0e5bce2f5a45dce2be6c7dc494d2608413c4": {
+        "key": "0xc7ed0e5bce2f5a45dce2be6c7dc494d2608413c4",
+        "events": [],
+        "firstAlert": null,
+        "secondAlert": null,
+        "priceStart": null,
+        "priceNow": null,
+        "priceUnknown": true,
+        "address": "0xc7ed0e5bce2f5a45dce2be6c7dc494d2608413c4",
+        "kind": "OTHER",
+        "name": null,
+        "mintSite": null,
+        "twitter": null,
+        "supply": null,
+        "explorer": "https://explorer.inkonchain.com/address/0xc7ed0e5bce2f5a45dce2be6c7dc494d2608413c4",
+        "priceToken": "0xc7ed0e5bce2f5a45dce2be6c7dc494d2608413c4",
+        "seenAddrs": {
+          "0xb8b01fb12be1455652e7bd9c7c7611df2057c0c5": 1,
+          "0x338a2aa31698a27378e198ab671dc2bde468f1fd": 1,
+          "0x73610c3658e51964dbcc2871753cf3d2ab2d5af6": 1,
+          "0x211dca4a23c053f25b9997b9b545cac932943c3c": 1,
+          "0x0cb7ec8cdf9a9c550712ea2a0f8d56117528c8e6": 1,
+          "0x594b3b0824a7ce59ad3bfaecb99c3d00644c5859": 1
+        },
+        "discovered": true,
+        "baselineAddrs": {
+          "0xb8b01fb12be1455652e7bd9c7c7611df2057c0c5": 1,
+          "0x338a2aa31698a27378e198ab671dc2bde468f1fd": 1,
+          "0x73610c3658e51964dbcc2871753cf3d2ab2d5af6": 1,
+          "0x211dca4a23c053f25b9997b9b545cac932943c3c": 1,
+          "0x0cb7ec8cdf9a9c550712ea2a0f8d56117528c8e6": 1,
+          "0x594b3b0824a7ce59ad3bfaecb99c3d00644c5859": 1
+        },
+        "checksAfterDiscover": 0
+      },
+      "0x20bd925be0f9ed379a2912043363b08370713c18": {
+        "key": "0x20bd925be0f9ed379a2912043363b08370713c18",
+        "events": [],
+        "firstAlert": null,
+        "secondAlert": null,
+        "priceStart": null,
+        "priceNow": null,
+        "priceUnknown": true,
+        "address": "0x20bd925be0f9ed379a2912043363b08370713c18",
+        "kind": "OTHER",
+        "name": null,
+        "mintSite": null,
+        "twitter": null,
+        "supply": null,
+        "explorer": "https://explorer.inkonchain.com/address/0x20bd925be0f9ed379a2912043363b08370713c18",
+        "priceToken": "0x20bd925be0f9ed379a2912043363b08370713c18",
+        "seenAddrs": {
+          "0xbb06ae851b9966a058e7e31d181cb606f6401d24": 1,
+          "0x1ea77181a378f079fd7e943a12c3b84856b71b11": 1,
+          "0x6f8345b416150e04d12897b49341d77d107b9655": 1,
+          "0x444b1a030f17332102045847a7112b00b889255d": 1,
+          "0x127a848557239a58dbd37dac09360540f1d62598": 1,
+          "0x25e93a24925e89ecad61e47924651979119d08a2": 1,
+          "0x885ede873bbb4df9652b24d8be2361ec3489d1a6": 1,
+          "0xca8e4c5716d02f2518c387ed18a9ae3230c15b69": 1,
+          "0x9635656ab5e460da3e5727cdcabeb963427de084": 1,
+          "0xfe33e5cd2dbf5e1a2e4b2d67bd03e4efd2fcb36c": 1,
+          "0x90b0ee3e921e5be5955e263e01cc82387c174443": 1,
+          "0xe363bc7aa4a944723648ac8ebfeda4f56839bfc0": 1,
+          "0xedf4b100449a906df55a87475bacabe191883913": 1,
+          "0x5cdd03199f73d4cc0d2887d8104df0845a65b4c2": 1,
+          "0x006dd794aec442b072a33fbd2edd518de3d7c676": 1,
+          "0x4b2bce52d89a27caa80d99921fec133dfbf34abc": 1,
+          "0xaffe8bdc608a187a1aa7f66fc189714d66aaca90": 1
+        },
+        "discovered": true,
+        "baselineAddrs": {
+          "0xbb06ae851b9966a058e7e31d181cb606f6401d24": 1,
+          "0x1ea77181a378f079fd7e943a12c3b84856b71b11": 1,
+          "0x6f8345b416150e04d12897b49341d77d107b9655": 1,
+          "0x444b1a030f17332102045847a7112b00b889255d": 1,
+          "0x127a848557239a58dbd37dac09360540f1d62598": 1,
+          "0x25e93a24925e89ecad61e47924651979119d08a2": 1,
+          "0x885ede873bbb4df9652b24d8be2361ec3489d1a6": 1,
+          "0xca8e4c5716d02f2518c387ed18a9ae3230c15b69": 1,
+          "0x9635656ab5e460da3e5727cdcabeb963427de084": 1,
+          "0xfe33e5cd2dbf5e1a2e4b2d67bd03e4efd2fcb36c": 1,
+          "0x90b0ee3e921e5be5955e263e01cc82387c174443": 1,
+          "0xe363bc7aa4a944723648ac8ebfeda4f56839bfc0": 1,
+          "0xedf4b100449a906df55a87475bacabe191883913": 1,
+          "0x5cdd03199f73d4cc0d2887d8104df0845a65b4c2": 1,
+          "0x006dd794aec442b072a33fbd2edd518de3d7c676": 1,
+          "0x4b2bce52d89a27caa80d99921fec133dfbf34abc": 1,
+          "0xaffe8bdc608a187a1aa7f66fc189714d66aaca90": 1
+        },
+        "checksAfterDiscover": 0
+      },
+      "0x47728f374f4b4db5ccb3ee642baf6ec9a3069c1f": {
+        "key": "0x47728f374f4b4db5ccb3ee642baf6ec9a3069c1f",
+        "events": [],
+        "firstAlert": null,
+        "secondAlert": null,
+        "priceStart": null,
+        "priceNow": null,
+        "priceUnknown": true,
+        "address": "0x47728f374f4b4db5ccb3ee642baf6ec9a3069c1f",
+        "kind": "TOKEN",
+        "name": "GigglePad（GPAD）",
+        "mintSite": null,
+        "twitter": null,
+        "supply": null,
+        "explorer": "https://explorer.inkonchain.com/address/0x47728f374f4b4db5ccb3ee642baf6ec9a3069c1f",
+        "priceToken": "0x47728f374f4b4db5ccb3ee642baf6ec9a3069c1f",
+        "totalSupply": "1000000000000000000000000000",
+        "honeypot": true
+      },
+      "0x33fff28d963ecd1af7bfcffd271b688a137d46b8": {
+        "key": "0x33fff28d963ecd1af7bfcffd271b688a137d46b8",
+        "events": [],
+        "firstAlert": null,
+        "secondAlert": null,
+        "priceStart": null,
+        "priceNow": null,
+        "priceUnknown": true,
+        "address": "0x33fff28d963ecd1af7bfcffd271b688a137d46b8",
+        "kind": "TOKEN",
+        "name": "Sentry（SENTRY）",
+        "mintSite": null,
+        "twitter": null,
+        "supply": null,
+        "explorer": "https://explorer.inkonchain.com/address/0x33fff28d963ecd1af7bfcffd271b688a137d46b8",
+        "priceToken": "0x33fff28d963ecd1af7bfcffd271b688a137d46b8",
+        "totalSupply": "1000000000000000000000000000",
+        "honeypot": true,
+        "unrenounced": true
       }
     },
-    "lastAnomalyAt": 1798280967989,
-    "status": "监测中 · 项目 37（前4+已跟踪继续累计；未达标不写入告警）"
+    "lastAnomalyAt": 1798303017435,
+    "status": "监测中 · 项目 41（前4+已跟踪继续累计；未达标不写入告警）"
   }
 }
