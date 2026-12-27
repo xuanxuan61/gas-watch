@@ -1,6 +1,29 @@
 {
   "items": [
     {
+      "id": "INK-0x6e84c8ed4b5c3ef1f3bf3f97a830210145d26c49-a1-1798329062358",
+      "title": "其他 · 第1次报警",
+      "graded": true,
+      "alertN": 1,
+      "triggerReason": "首次归因后 1 次检测内新增唯一地址 28 个（阈值 ≥20），当前累计 79 个唯一地址",
+      "chain": "INK",
+      "chainLabel": "Ink 主网",
+      "timeShanghai": "2026/12/27 07:51:02",
+      "timeUtc": "2026-12-26T23:51:02.358Z",
+      "gas": 0.003175827,
+      "unit": "gwei",
+      "baseline": 0.00293701,
+      "spikeReason": "未触发阈值",
+      "project": "未知 0x6e84…6c49",
+      "mintSite": "未找到",
+      "oneLiner": "首次归因后 1 次检测内新增唯一地址 28 个（阈值 ≥20），当前累计 79 个唯一地址。项目：0x6e84…6c49（其他）。",
+      "supply": "总量未知",
+      "explorer": "https://explorer.inkonchain.com/address/0x6e84c8ed4b5c3ef1f3bf3f97a830210145d26c49",
+      "kind": "OTHER",
+      "contract": "0x6e84c8ed4b5c3ef1f3bf3f97a830210145d26c49",
+      "twitter": null
+    },
+    {
       "id": "XLAYER-0x0000000071727de22e5e9d8baf0edac6f37da032-a1-1798182011657",
       "title": "其他 · 第1次报警",
       "graded": true,
