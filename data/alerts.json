@@ -1,6 +1,29 @@
 {
   "items": [
     {
+      "id": "BSC-0x08d3462de2714972cf9102ea846216aa227e53f8-a1-1798405182502",
+      "title": "代币 · 第1次报警",
+      "graded": true,
+      "alertN": 1,
+      "triggerReason": "相对异动开始价上涨 54.4%（起点 $4.608e-8 → 现价 $7.113e-8，阈值 ≥20%；流动性 $85118）",
+      "chain": "BSC",
+      "chainLabel": "BSC 主网（BNB Smart Chain）",
+      "timeShanghai": "2026/12/28 04:59:42",
+      "timeUtc": "2026-12-27T20:59:42.502Z",
+      "gas": 0.05,
+      "unit": "gwei",
+      "baseline": 0.05,
+      "spikeReason": "未触发阈值",
+      "project": "币安量化",
+      "mintSite": "未找到",
+      "oneLiner": "相对异动开始价上涨 54.4%（起点 $4.608e-8 → 现价 $7.113e-8，阈值 ≥20%；流动性 $85118）。项目：币安量化（代币）。",
+      "supply": "现价 $7.113e-8",
+      "explorer": "https://bscscan.com/address/0x08d3462de2714972cf9102ea846216aa227e53f8",
+      "kind": "TOKEN",
+      "contract": "0x08d3462de2714972cf9102ea846216aa227e53f8",
+      "twitter": null
+    },
+    {
       "id": "INK-0x6e84c8ed4b5c3ef1f3bf3f97a830210145d26c49-a1-1798329062358",
       "title": "其他 · 第1次报警",
       "graded": true,
