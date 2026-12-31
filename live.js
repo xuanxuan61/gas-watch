@@ -9,7 +9,7 @@
   var FIRST_ADDR_DELTA = 20;
   var SECOND_ADDR_DELTA = 60;
   var STORAGE_VER = 'v4-shelf-bust';
-  var BUILD_ID = 'hp28-traffic-incremental-20261231';
+  var BUILD_ID = 'hp29-background-check-20261231';
   var COL_MAX = 10;
   var CHAINS = {
     BTC: { label: 'Bitcoin 主网', voice: 'BTC异动', unit: 'sat/vB' },
@@ -3120,11 +3120,6 @@
   }
 
   async function checkAll() {
-    if (typeof document !== 'undefined' && document.hidden) {
-      // Tab in background: pause browser rescans to save proxy traffic.
-      // Feishu server monitor is unaffected. Foreground monitoring unchanged.
-      return;
-    }
     var results = await Promise.all(ORDER.map(async function (k) {
       var lastErr = null;
       for (var attempt = 0; attempt < 2; attempt++) {
@@ -3704,11 +3699,6 @@
     $('cols').addEventListener('click', onCopyClick);
     if ($('historyList')) $('historyList').addEventListener('click', onCopyClick);
     if ('speechSynthesis' in window) speechSynthesis.getVoices();
-    document.addEventListener('visibilitychange', function () {
-      if (!document.hidden) {
-        checkAll().catch(function () {});
-      }
-    });
     await loadServer();
     await seedFromHistory();
     await checkAll();
