@@ -1,6 +1,29 @@
 {
   "items": [
     {
+      "id": "XLAYER-0x3b2d27c49c96735bfc9848afedee4e19057ff441-a1-1798687508609",
+      "title": "其他 · 第1次报警",
+      "graded": true,
+      "alertN": 1,
+      "triggerReason": "首次归因后 1 次检测内新增唯一地址 101 个（阈值 ≥20），当前累计 255 个唯一地址",
+      "chain": "XLAYER",
+      "chainLabel": "OKB 主网（X Layer）",
+      "timeShanghai": "2026/12/31 11:25:08",
+      "timeUtc": "2026-12-31T03:25:08.610Z",
+      "gas": 0.020000001,
+      "unit": "gwei",
+      "baseline": 0.020000001,
+      "spikeReason": "区块利用率异动（基线 0.011 → 当前 0.131）",
+      "project": "未知 0x3b2d…f441",
+      "mintSite": "未找到",
+      "oneLiner": "首次归因后 1 次检测内新增唯一地址 101 个（阈值 ≥20），当前累计 255 个唯一地址。项目：0x3b2d…f441（其他）。",
+      "supply": "总量未知",
+      "explorer": "https://www.okx.com/web3/explorer/xlayer/address/0x3b2d27c49c96735bfc9848afedee4e19057ff441",
+      "kind": "OTHER",
+      "contract": "0x3b2d27c49c96735bfc9848afedee4e19057ff441",
+      "twitter": null
+    },
+    {
       "id": "BSC-0x08d3462de2714972cf9102ea846216aa227e53f8-a1-1798405182502",
       "title": "代币 · 第1次报警",
       "graded": true,
