@@ -9,7 +9,7 @@
   var FIRST_ADDR_DELTA = 20;
   var SECOND_ADDR_DELTA = 60;
   var STORAGE_VER = 'v4-shelf-bust';
-  var BUILD_ID = 'hp27-holders-fullscan-20261220';
+  var BUILD_ID = 'hp28-traffic-incremental-20261231';
   var COL_MAX = 10;
   var CHAINS = {
     BTC: { label: 'Bitcoin 主网', voice: 'BTC异动', unit: 'sat/vB' },
@@ -1473,10 +1473,14 @@
     collKeep.forEach(function (c) { if (seen[c.program]) return; seen[c.program] = 1; out.push(c); });
     return out;
   }
-  async function readSOL() {
+  async function readSOL(opts) {
+    var needFull = !!(opts && opts.full);
+    // When not tracking we only need priority-fee samples for spike detection.
+    // One recent block is enough for that; tracking still reads two full blocks for programs.
+    var wantBlocks = needFull ? 2 : 1;
     var slot = await rpc(CHAINS.SOL.rpcs, 'getSlot', [{ commitment: 'confirmed' }]);
     var prios = [], prog = {}, colls = {}, got = 0, s = slot - 3, tries = 0;
-    while (got < 2 && tries < 8) {
+    while (got < wantBlocks && tries < 8) {
       tries++;
       var b = null;
       try { b = await rpc(CHAINS.SOL.rpcs, 'getBlock', [s, { encoding: 'json', transactionDetails: 'full', rewards: false, maxSupportedTransactionVersion: 1, commitment: 'confirmed' }]); } catch (e) { b = null; }
@@ -1484,10 +1488,11 @@
       if (!b || !b.transactions) continue;
       got++;
       b.transactions.forEach(function (tx) {
-        var meta = tx.meta || {}, msg = tx.transaction.message || {};
-        var nsig = msg.header ? msg.header.numRequiredSignatures : 1;
+        var meta = tx.meta || {}, msg = (tx.transaction && tx.transaction.message) || {};
+        var nsig = msg.header ? msg.header.numRequiredSignatures : ((tx.transaction && tx.transaction.signatures && tx.transaction.signatures.length) || 1);
         var prio = Math.max(0, (meta.fee || 0) - 5000 * nsig);
         prios.push(prio);
+        if (!needFull) return;
         if (meta.err) return;
         var keys = solResolveKeys(msg, meta), set = {};
         var allIxs = (msg.instructions || []).slice();
@@ -1516,9 +1521,9 @@
       });
     }
     if (!got) throw new Error('Solana 区块读取失败');
-    var programs = Object.keys(prog).map(function (p) { return prog[p]; }).sort(function (a, b) { return b.prio - a.prio; });
-    var coreCollections = Object.keys(colls).map(function (c) { return colls[c]; });
-    return { gas: pct(prios, 90), median: pct(prios, 50), programs: programs, coreCollections: coreCollections };
+    var programs = needFull ? Object.keys(prog).map(function (p) { return prog[p]; }).sort(function (a, b) { return b.prio - a.prio; }) : null;
+    var coreCollections = needFull ? Object.keys(colls).map(function (c) { return colls[c]; }) : null;
+    return { gas: pct(prios, 90), median: pct(prios, 50), programs: programs, coreCollections: coreCollections, light: !needFull };
   }
 
   function detectSpike(cur, hist, o) {
@@ -1893,61 +1898,155 @@
     return m.price;
   }
 
+  // Per-chain cache of already-processed EVM blocks so tracking rounds only download new tips.
+  // Window semantics stay identical: still aggregate the last c.scan blocks.
+  var evmBlockCache = {};
+  function mergeParticipants(dst, src) {
+    if (!src) return;
+    Object.keys(src).forEach(function (a) { dst[a] = 1; });
+  }
+  function mergeCollEntry(dstMap, addr, src) {
+    var st = dstMap[addr] || { address: addr, gas: 0, n: 0, minted: 0, participants: {}, callers: {} };
+    st.gas += src.gas || 0;
+    st.n += src.n || 0;
+    st.minted += src.minted || 0;
+    mergeParticipants(st.participants, src.participants);
+    if (src.callers) Object.keys(src.callers).forEach(function (c) { st.callers[c] = (st.callers[c] || 0) + src.callers[c]; });
+    dstMap[addr] = st;
+  }
+  function mergeTargetEntry(dstMap, addr, src) {
+    var ts = dstMap[addr] || { address: addr, gas: 0, n: 0, froms: {} };
+    ts.gas += src.gas || 0;
+    ts.n += src.n || 0;
+    mergeParticipants(ts.froms, src.froms);
+    dstMap[addr] = ts;
+  }
+  function mergeTokenEntry(dstMap, addr, src) {
+    var tp = dstMap[addr] || { address: addr, gas: 0, n: 0, participants: {} };
+    tp.gas += src.gas || 0;
+    tp.n += src.n || 0;
+    mergeParticipants(tp.participants, src.participants);
+    dstMap[addr] = tp;
+  }
+  function processEvmBlockSlice(block, rec) {
+    var coll = {}, targets = {}, tokenParts = {}, totalGas = 0;
+    if (!rec) return null;
+    var byHash = {};
+    if (block && block.transactions) {
+      block.transactions.forEach(function (t) { byHash[t.hash] = t; });
+    }
+    rec.forEach(function (rc) {
+      if (rc.status === '0x0') return;
+      var to = rc.to ? rc.to.toLowerCase() : 'CREATE';
+      var gas = hx(rc.gasUsed); totalGas += gas;
+      var tx = byHash[rc.transactionHash];
+      var from = (rc.from || (tx && tx.from) || '').toLowerCase();
+      var ts = targets[to] || { address: to, gas: 0, n: 0, froms: {} };
+      ts.gas += gas; ts.n++; if (from) ts.froms[from] = 1; targets[to] = ts;
+      (rc.logs || []).forEach(function (lg) {
+        var tp = lg.topics || [], a = (lg.address || '').toLowerCase();
+        if (tp[0] === TRANSFER && tp.length === 4 && tp[1] === ZERO) {
+          var st = coll[a] || { address: a, gas: 0, n: 0, minted: 0, participants: {}, callers: {} };
+          st.gas += gas; st.n++; st.minted++;
+          var toAddr = '0x' + tp[3].slice(26).toLowerCase();
+          if (toAddr && !/^0x0{40}$/.test(toAddr)) st.participants[toAddr] = 1;
+          if (from) st.participants[from] = 1;
+          st.callers[to] = (st.callers[to] || 0) + 1;
+          coll[a] = st;
+        } else if ((tp[0] === TSINGLE || tp[0] === TBATCH) && tp.length >= 4 && tp[2] === ZERO) {
+          var st2 = coll[a] || { address: a, gas: 0, n: 0, minted: 0, participants: {}, callers: {} };
+          st2.gas += gas; st2.n++; st2.minted++;
+          var to2 = '0x' + tp[3].slice(26).toLowerCase();
+          if (to2 && !/^0x0{40}$/.test(to2)) st2.participants[to2] = 1;
+          if (from) st2.participants[from] = 1;
+          st2.callers[to] = (st2.callers[to] || 0) + 1;
+          coll[a] = st2;
+        } else if (tp[0] === TRANSFER && tp.length === 3) {
+          var tp20 = tokenParts[a] || { address: a, gas: 0, n: 0, participants: {} };
+          tp20.gas += gas; tp20.n++;
+          var f20 = '0x' + tp[1].slice(26).toLowerCase();
+          var t20 = '0x' + tp[2].slice(26).toLowerCase();
+          if (f20 && !/^0x0{40}$/.test(f20)) tp20.participants[f20] = 1;
+          if (t20 && !/^0x0{40}$/.test(t20)) tp20.participants[t20] = 1;
+          if (from) tp20.participants[from] = 1;
+          tokenParts[a] = tp20;
+        }
+      });
+    });
+    return { coll: coll, targets: targets, tokenParts: tokenParts, totalGas: totalGas };
+  }
+  async function fetchEvmBlockSlice(c, blockNum) {
+    var num = '0x' + blockNum.toString(16);
+    var rec;
+    try {
+      // Receipts already carry from/to/logs/gasUsed on public nodes; skip full tx bodies to cut traffic ~50%.
+      rec = await rpc(c.rpcs, 'eth_getBlockReceipts', [num]);
+    } catch (e) { return null; }
+    if (!rec) return null;
+    var slice = processEvmBlockSlice(null, rec);
+    if (!slice) return null;
+    // Rare fallback: if this node omits receipt.from, pull full block once for this height.
+    var needsFrom = false;
+    for (var i = 0; i < rec.length; i++) {
+      if (rec[i] && rec[i].status !== '0x0' && !rec[i].from) { needsFrom = true; break; }
+    }
+    if (needsFrom) {
+      try {
+        var block = await rpc(c.rpcs, 'eth_getBlockByNumber', [num, true]);
+        slice = processEvmBlockSlice(block, rec) || slice;
+      } catch (e2) {}
+    }
+    return slice;
+  }
+  async function mapPool(items, concurrency, worker) {
+    var out = new Array(items.length);
+    var cursor = 0;
+    async function run() {
+      while (cursor < items.length) {
+        var i = cursor++;
+        out[i] = await worker(items[i], i);
+      }
+    }
+    var n = Math.max(1, Math.min(concurrency || 4, items.length || 1));
+    var jobs = [];
+    for (var j = 0; j < n; j++) jobs.push(run());
+    await Promise.all(jobs);
+    return out;
+  }
   async function scanEvmActivity(k) {
     var c = CHAINS[k];
     var latest = hx(await rpc(c.rpcs, 'eth_blockNumber', []));
-    var coll = {};
-    var targets = {};
-    var tokenParts = {};
-    var scanned = 0, totalGas = 0;
     var now = Date.now();
-    for (var i = 0; i < c.scan; i++) {
-      var num = '0x' + (latest - i).toString(16);
-      var block, rec;
-      try { block = await rpc(c.rpcs, 'eth_getBlockByNumber', [num, true]); rec = await rpc(c.rpcs, 'eth_getBlockReceipts', [num]); } catch (e) { continue; }
-      if (!block || !rec) continue;
-      scanned++;
-      var byHash = {}; block.transactions.forEach(function (t) { byHash[t.hash] = t; });
-      rec.forEach(function (rc) {
-        if (rc.status === '0x0') return;
-        var to = rc.to ? rc.to.toLowerCase() : 'CREATE';
-        var gas = hx(rc.gasUsed); totalGas += gas;
-        var tx = byHash[rc.transactionHash];
-        var from = (rc.from || (tx && tx.from) || '').toLowerCase();
-        var ts = targets[to] || { address: to, gas: 0, n: 0, froms: {} };
-        ts.gas += gas; ts.n++; if (from) ts.froms[from] = 1; targets[to] = ts;
-        (rc.logs || []).forEach(function (lg) {
-          var tp = lg.topics || [], a = (lg.address || '').toLowerCase();
-          if (tp[0] === TRANSFER && tp.length === 4 && tp[1] === ZERO) {
-            var st = coll[a] || { address: a, gas: 0, n: 0, minted: 0, participants: {}, callers: {} };
-            st.gas += gas; st.n++; st.minted++;
-            var toAddr = '0x' + tp[3].slice(26).toLowerCase();
-            if (toAddr && !/^0x0{40}$/.test(toAddr)) st.participants[toAddr] = 1;
-            if (from) st.participants[from] = 1;
-            st.callers[to] = (st.callers[to] || 0) + 1;
-            coll[a] = st;
-          } else if ((tp[0] === TSINGLE || tp[0] === TBATCH) && tp.length >= 4 && tp[2] === ZERO) {
-            var st2 = coll[a] || { address: a, gas: 0, n: 0, minted: 0, participants: {}, callers: {} };
-            st2.gas += gas; st2.n++; st2.minted++;
-            var to2 = '0x' + tp[3].slice(26).toLowerCase();
-            if (to2 && !/^0x0{40}$/.test(to2)) st2.participants[to2] = 1;
-            if (from) st2.participants[from] = 1;
-            st2.callers[to] = (st2.callers[to] || 0) + 1;
-            coll[a] = st2;
-          } else if (tp[0] === TRANSFER && tp.length === 3) {
-            var tp20 = tokenParts[a] || { address: a, gas: 0, n: 0, participants: {} };
-            tp20.gas += gas; tp20.n++;
-            var f20 = '0x' + tp[1].slice(26).toLowerCase();
-            var t20 = '0x' + tp[2].slice(26).toLowerCase();
-            if (f20 && !/^0x0{40}$/.test(f20)) tp20.participants[f20] = 1;
-            if (t20 && !/^0x0{40}$/.test(t20)) tp20.participants[t20] = 1;
-            if (from) tp20.participants[from] = 1;
-            tokenParts[a] = tp20;
-          }
-        });
-      });
+    var windowStart = latest - c.scan + 1;
+    if (windowStart < 0) windowStart = 0;
+    var cache = evmBlockCache[k] || (evmBlockCache[k] = { byNum: {} });
+    Object.keys(cache.byNum).forEach(function (bn) {
+      if ((+bn) < windowStart || (+bn) > latest) delete cache.byNum[bn];
+    });
+    var missing = [];
+    for (var n = windowStart; n <= latest; n++) {
+      if (!cache.byNum[n]) missing.push(n);
     }
-    return { scanned: scanned, totalGas: totalGas, coll: coll, targets: targets, tokenParts: tokenParts, latest: latest, at: now };
+    // First tracking round still fills the whole window; later rounds only pull new tip blocks.
+    if (missing.length) {
+      var fetched = await mapPool(missing, 4, function (bn) { return fetchEvmBlockSlice(c, bn); });
+      for (var mi = 0; mi < missing.length; mi++) {
+        if (fetched[mi]) cache.byNum[missing[mi]] = fetched[mi];
+      }
+    }
+    var coll = {}, targets = {}, tokenParts = {}, scanned = 0, totalGas = 0;
+    for (var bn2 = windowStart; bn2 <= latest; bn2++) {
+      var slice = cache.byNum[bn2];
+      if (!slice) continue;
+      scanned++;
+      totalGas += slice.totalGas || 0;
+      Object.keys(slice.coll || {}).forEach(function (a) { mergeCollEntry(coll, a, slice.coll[a]); });
+      Object.keys(slice.targets || {}).forEach(function (a) { mergeTargetEntry(targets, a, slice.targets[a]); });
+      Object.keys(slice.tokenParts || {}).forEach(function (a) { mergeTokenEntry(tokenParts, a, slice.tokenParts[a]); });
+    }
+    cache.latest = latest;
+    cache.fetchedNew = missing.length;
+    return { scanned: scanned, totalGas: totalGas, coll: coll, targets: targets, tokenParts: tokenParts, latest: latest, at: now, fetchedNew: missing.length };
   }
 
   function ensureProject(tr, key, seed) {
@@ -2595,7 +2694,7 @@
     pruneDropped(tr);
     tr.lastScanAt = scan.at;
     tr.scannedBlocks = scan.scanned;
-    tr.status = '监测中：已扫描近 ' + scan.scanned + ' 块，跟踪 ' + Object.keys(tr.projects).length + ' 个相关合约（gas前4+转账前4；已跟踪代币每轮查价；未达标只显示、不报警）';
+    tr.status = '监测中：窗口 ' + scan.scanned + ' 块（本轮新拉 ' + (scan.fetchedNew != null ? scan.fetchedNew : scan.scanned) + '），跟踪 ' + Object.keys(tr.projects).length + ' 个相关合约（gas前4+转账前4；已跟踪代币每轮查价；未达标只显示、不报警）';
   }
 
   async function updateSolTracker(k, reading) {
@@ -2794,6 +2893,7 @@
     if (Date.now() - (tr.lastAnomalyAt || tr.startedAt) > TRACK_GRACE_MS) {
       rememberShelfFromTracker(k);
       delete trackers[k];
+      if (evmBlockCache[k]) delete evmBlockCache[k];
     }
   }
 
@@ -3020,11 +3120,19 @@
   }
 
   async function checkAll() {
+    if (typeof document !== 'undefined' && document.hidden) {
+      // Tab in background: pause browser rescans to save proxy traffic.
+      // Feishu server monitor is unaffected. Foreground monitoring unchanged.
+      return;
+    }
     var results = await Promise.all(ORDER.map(async function (k) {
       var lastErr = null;
       for (var attempt = 0; attempt < 2; attempt++) {
         try {
-          var r = k === 'BTC' ? await readBTC() : k === 'SOL' ? await readSOL() : await readEVM(k);
+          var r;
+          if (k === 'BTC') r = await readBTC();
+          else if (k === 'SOL') r = await readSOL({ full: !!trackers['SOL'] });
+          else r = await readEVM(k);
           return [k, r, null];
         } catch (e) { lastErr = String(e && e.message || e); }
       }
@@ -3061,8 +3169,15 @@
       var kk = needTrack[j];
       try {
         if (kk === 'BTC') await updateBtcTracker();
-        else if (kk === 'SOL') await updateSolTracker(kk, live[kk]);
-        else await updateEvmTracker(kk);
+        else if (kk === 'SOL') {
+          var reading = live[kk];
+          if (!reading || !reading.programs) {
+            reading = await readSOL({ full: true });
+            reading.spike = live[kk] && live[kk].spike;
+            live[kk] = reading;
+          }
+          await updateSolTracker(kk, live[kk]);
+        } else await updateEvmTracker(kk);
       } catch (e) {
         if (trackers[kk]) {
           trackers[kk].status = '跟踪失败：' + (e && e.message || e);
@@ -3589,12 +3704,18 @@
     $('cols').addEventListener('click', onCopyClick);
     if ($('historyList')) $('historyList').addEventListener('click', onCopyClick);
     if ('speechSynthesis' in window) speechSynthesis.getVoices();
+    document.addEventListener('visibilitychange', function () {
+      if (!document.hidden) {
+        checkAll().catch(function () {});
+      }
+    });
     await loadServer();
     await seedFromHistory();
     await checkAll();
     setInterval(checkAll, INTERVAL_MS);
     setInterval(loadServer, 120000);
   }
+
   // 动态插入的 live.js 可能在 DOMContentLoaded 之后才执行，这时再监听就不会启动，页面会停在「准备中」。
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot);
   else boot();
