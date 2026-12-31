@@ -9,7 +9,7 @@
   var FIRST_ADDR_DELTA = 20;
   var SECOND_ADDR_DELTA = 60;
   var STORAGE_VER = 'v4-shelf-bust';
-  var BUILD_ID = 'hp29-background-check-20261231';
+  var BUILD_ID = 'hp30-other-info-gate-20261231';
   var COL_MAX = 10;
   var CHAINS = {
     BTC: { label: 'Bitcoin 主网', voice: 'BTC异动', unit: 'sat/vB' },
@@ -2435,6 +2435,7 @@
   function isHistoryAlert(a) {
     if (!a || !a.graded || !(a.alertN >= 1) || a.title === 'gas异常') return false;
     if (a.kind === 'TOKEN' && a.contract && cachedHoneypot((CHAINS[a.chain] && CHAINS[a.chain].chainId), a.contract)) return false;
+    if (!otherAlertAllowed(a)) return false;
     return true;
   }
   function rememberAlertHistory(a) {
@@ -2463,10 +2464,263 @@
     box.innerHTML = alertHistory.map(alertHtml).join('');
   }
 
+  // ---- OTHER alert info gate (2026-12-31) ----
+  // 「其他」报警前先查合约自己的网站 / 推特 / 项目名：标准 name/symbol、自定义 WEBSITE()/TWITTER()、
+  // 运行字节码里的字符串、部署交易 input 里的字符串、Sourcify 合约名。都查不到就不显示、不播报。
+  // 工厂 / 路由等基础设施名字不算有用信息。不看最近调用的 calldata（发射工厂的 calldata 里是它发射的币的资料）。
+  var otherInfoCache = {};
+  var otherInfoPending = {};
+  var OTHER_TRACE_RPCS = { XLAYER: ['https://xlayer.drpc.org'] };
+  var OTHER_INFRA_NAME = /(factory|router|entrypoint|permit2|multicall|proxy|poolmanager|pool\s*manager|aggregator|executor|dispatcher|forwarder|registry|deployer|beacon|implementation|基础设施|路由)/i;
+  var OTHER_BAD_SITE = /(^|\.)(x\.com|twitter\.com|t\.me|discord\.gg|discord\.com|dexscreener\.com|geckoterminal\.com|okx\.com|oklink\.com|etherscan\.io|basescan\.org|bscscan\.com|sourcify\.dev|ipfs\.io|arweave\.net|w3\.org|github\.com|opensea\.io)$/i;
+  function otherKey(chain, addr) { return String(chain || '') + ':' + String(addr || '').toLowerCase(); }
+  function otherHexText(hex) {
+    if (!hex || typeof hex !== 'string') return '';
+    var h = hex.replace(/^0x/, '');
+    var s = '';
+    for (var i = 0; i + 1 < h.length; i += 2) s += String.fromCharCode(parseInt(h.substr(i, 2), 16));
+    return s;
+  }
+  function otherCleanUrl(u) { return String(u || '').replace(/[^A-Za-z0-9\-._~:\/?#\[\]@!$&'()*+,;=%]+[\s\S]*$/, '').replace(/[.,;:]+$/, ''); }
+  function otherSiteFromText(s) {
+    if (!s) return null;
+    var re = /https?:\/\/[^\s"'<>\\]+/gi, m;
+    while ((m = re.exec(s))) {
+      var u = otherCleanUrl(m[0]);
+      try {
+        var h = new URL(u).hostname;
+        if (OTHER_BAD_SITE.test(h)) continue;
+        if (!/\.[a-z]{2,}$/i.test(h)) continue;
+        if (/\/api\/meta\//i.test(u)) continue;
+        return u;
+      } catch (e) {}
+    }
+    return null;
+  }
+  function otherTwitterFromText(s) {
+    if (!s) return null;
+    var str = String(s).trim();
+    var m = /(?:https?:\/\/)?(?:www\.)?(?:x|twitter)\.com\/([A-Za-z0-9_]{1,15})(?![A-Za-z0-9_])/i.exec(str);
+    if (m && !/^(home|share|intent|i|search)$/i.test(m[1])) return 'https://x.com/' + m[1];
+    var h = /^@([A-Za-z0-9_]{1,15})$/.exec(str);
+    if (h) return 'https://x.com/' + h[1];
+    return null;
+  }
+  function otherUsefulName(n) {
+    if (!n) return null;
+    var c = String(n).trim();
+    if (!c || c.length > 60) return null;
+    if (/^(erc1967proxy|proxy|transparentupgradeableproxy|beaconproxy|initializable|contract|unknown)$/i.test(c)) return null;
+    if (/^0x[0-9a-fA-F]{6,}$/.test(c) || /^未知/.test(c)) return null;
+    if (/基础设施/.test(c) || OTHER_INFRA_NAME.test(c)) return null;
+    if (!/[A-Za-z0-9\u4e00-\u9fff]/.test(c)) return null;
+    return c;
+  }
+  function otherProtocolName(s) {
+    if (!s) return null;
+    var m = /"(?:p|tick)"\s*:\s*"([A-Za-z0-9][A-Za-z0-9._-]{1,40})"/.exec(s);
+    return m ? m[1] : null;
+  }
+  function otherScanText(res, text, tag) {
+    if (!text) return;
+    if (!res.twitter) { var t = otherTwitterFromText(text); if (t) { res.twitter = t; res.why.push(tag); } }
+    if (!res.site) { var s = otherSiteFromText(text); if (s) { res.site = s; res.why.push(tag); } }
+    if (!res.name) { var n = otherUsefulName(otherProtocolName(text)); if (n) { res.name = n; res.why.push(tag + '-protocol'); } }
+  }
+  async function otherRpc(urls, method, params) {
+    for (var i = 0; i < urls.length; i++) {
+      try {
+        var r = await fetchTimeout(urls[i], { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: method, params: params }) }, 8000);
+        if (!r.ok) continue;
+        var j = await r.json();
+        if (j && j.result !== undefined) return { ok: true, result: j.result };
+      } catch (e) {}
+    }
+    return { ok: false, result: null };
+  }
+  async function otherCallString(rpcs, addr, sel) {
+    var r = await otherRpc(rpcs, 'eth_call', [{ to: addr, data: '0x' + sel }, 'latest']);
+    if (!r.ok || !r.result || r.result === '0x') return null;
+    return decodeString(r.result);
+  }
+  function otherFindCreate(node, addr, out) {
+    if (!node || out.hit) return;
+    var t = String(node.type || '').toUpperCase();
+    if ((t === 'CREATE' || t === 'CREATE2') && String(node.to || '').toLowerCase() === addr) { out.hit = node.input || null; return; }
+    (node.calls || []).forEach(function (c) { otherFindCreate(c, addr, out); });
+  }
+  async function otherCreationInputs(chain, c, addr) {
+    var out = { checked: false, inputs: [] };
+    try {
+      var resp = await fetchTimeout('https://sourcify.dev/server/v2/contract/' + c.chainId + '/' + addr + '?fields=deployment', {}, 8000);
+      if (resp.ok) {
+        var sj = await resp.json();
+        var h = sj && sj.deployment && sj.deployment.transactionHash;
+        if (h) {
+          var tx = await otherRpc(c.rpcs, 'eth_getTransactionByHash', [h]);
+          if (tx.ok && tx.result && typeof tx.result.input === 'string') return { checked: true, inputs: [tx.result.input] };
+        }
+      }
+    } catch (e) {}
+    var headR = await otherRpc(c.rpcs, 'eth_blockNumber', []);
+    if (!headR.ok) return out;
+    var lo = 0, hi = parseInt(headR.result, 16);
+    while (lo < hi) {
+      var mid = Math.floor((lo + hi) / 2);
+      var cc = await otherRpc(c.rpcs, 'eth_getCode', [addr, '0x' + mid.toString(16)]);
+      if (!cc.ok) return out;
+      if (cc.result && cc.result !== '0x') hi = mid; else lo = mid + 1;
+    }
+    var blkHex = '0x' + lo.toString(16);
+    var block = await otherRpc(c.rpcs, 'eth_getBlockByNumber', [blkHex, true]);
+    if (!block.ok || !block.result) return out;
+    var txs = block.result.transactions || [];
+    for (var i = 0; i < txs.length; i++) {
+      if (txs[i].to) continue;
+      var rc = await otherRpc(c.rpcs, 'eth_getTransactionReceipt', [txs[i].hash]);
+      if (rc.ok && rc.result && String(rc.result.contractAddress || '').toLowerCase() === addr) return { checked: true, inputs: [txs[i].input] };
+    }
+    var traceUrls = OTHER_TRACE_RPCS[chain] || [];
+    for (var ti = 0; ti < traceUrls.length; ti++) {
+      var tr = await otherRpc([traceUrls[ti]], 'debug_traceBlockByNumber', [blkHex, { tracer: 'callTracer' }]);
+      if (!tr.ok || !Array.isArray(tr.result)) continue;
+      var found = { hit: null };
+      tr.result.forEach(function (e) { otherFindCreate(e && (e.result || e), addr, found); });
+      if (found.hit) return { checked: true, inputs: [found.hit] };
+    }
+    return { checked: true, inputs: txs.map(function (tx) { return tx.input || ''; }) };
+  }
+  async function lookupOtherInfo(chain, addr, seed) {
+    var res = { useful: false, checked: true, site: null, twitter: null, name: null, why: [] };
+    var c = CHAINS[chain];
+    addr = String(addr || '').toLowerCase();
+    if (seed) {
+      if (seed.mintSite && String(seed.mintSite).indexOf('http') === 0) { res.site = seed.mintSite; res.why.push('known'); }
+      if (seed.twitter && String(seed.twitter).indexOf('http') === 0) { res.twitter = seed.twitter; res.why.push('known'); }
+      var sp = String(seed.name || seed.project || '').replace(/（[^）]*）$/, '');
+      var sn = otherUsefulName(sp);
+      if (sn) { res.name = sn; res.why.push('known-name'); }
+    }
+    if (!c || !c.chainId || !/^0x[0-9a-f]{40}$/.test(addr)) {
+      res.useful = !!(res.site || res.twitter || res.name);
+      return res;
+    }
+    var rpcs = c.rpcs;
+    var calls = [['06fdde03', 'name'], ['95d89b41', 'name'], ['283dc96f', 'site'], ['a3d80bae', 'twitter'], ['c2950690', 'twitter']];
+    for (var i = 0; i < calls.length; i++) {
+      var v = await otherCallString(rpcs, addr, calls[i][0]);
+      if (!v) continue;
+      if (calls[i][1] === 'name') { var n1 = otherUsefulName(v); if (n1 && !res.name) { res.name = n1; res.why.push('name()'); } }
+      else if (calls[i][1] === 'site') { var s1 = otherSiteFromText(v); if (s1 && !res.site) { res.site = s1; res.why.push('website-getter'); } }
+      else { var t1 = otherTwitterFromText(v); if (t1 && !res.twitter) { res.twitter = t1; res.why.push('twitter-getter'); } }
+    }
+    var code = await otherRpc(rpcs, 'eth_getCode', [addr, 'latest']);
+    if (!code.ok) res.checked = false;
+    if (code.ok && code.result && code.result !== '0x') {
+      otherScanText(res, otherHexText(code.result), 'bytecode');
+      try {
+        var slot = await otherRpc(rpcs, 'eth_getStorageAt', [addr, '0x360894a13ba1a3210667c828492db98dca3e2076cc3735a920a3ca505d382bbc', 'latest']);
+        if (slot.ok && slot.result && !/^0x0+$/.test(slot.result)) {
+          var impl = '0x' + slot.result.slice(-40).toLowerCase();
+          var ic = await otherRpc(rpcs, 'eth_getCode', [impl, 'latest']);
+          if (ic.ok && ic.result) otherScanText(res, otherHexText(ic.result), 'impl-bytecode');
+        }
+      } catch (e) {}
+    }
+    if (!res.name) {
+      try {
+        var sr = await fetchTimeout('https://sourcify.dev/server/v2/contract/' + c.chainId + '/' + addr + '?fields=compilation', {}, 8000);
+        if (sr.ok) {
+          var cj = await sr.json();
+          var cn = otherUsefulName(cj && cj.compilation && cj.compilation.name);
+          if (cn) { res.name = cn; res.why.push('sourcify'); }
+        }
+      } catch (e) {}
+    }
+    if (!(res.site || res.twitter || res.name)) {
+      var cr = await otherCreationInputs(chain, c, addr);
+      if (!cr.checked) res.checked = false;
+      cr.inputs.forEach(function (hx) { otherScanText(res, otherHexText(hx), 'creation-input'); });
+    }
+    res.useful = !!(res.site || res.twitter || res.name);
+    return res;
+  }
+  function otherApplyInfo(target, info) {
+    if (!target || !info) return;
+    if (info.name && (!target.name || /^未知/.test(String(target.name))) && (!target.project || /^未知/.test(String(target.project)))) {
+      if ('project' in target) target.project = info.name;
+      if ('name' in target || !('project' in target)) target.name = info.name;
+    }
+    if (info.site && !(target.mintSite && String(target.mintSite).indexOf('http') === 0)) target.mintSite = info.site;
+    if (info.twitter && !(target.twitter && String(target.twitter).indexOf('http') === 0)) target.twitter = info.twitter;
+  }
+  function otherInfoStart(chain, addr, seed) {
+    var key = otherKey(chain, addr);
+    var hit = otherInfoCache[key];
+    if (hit && (hit.useful || hit.checked) && Date.now() - hit.at < 30 * 60 * 1000) return hit;
+    if (hit && !hit.checked && Date.now() - hit.at < 60 * 1000) return hit;
+    if (otherInfoPending[key]) return hit || null;
+    otherInfoPending[key] = 1;
+    lookupOtherInfo(chain, addr, seed).then(function (res) {
+      res.at = Date.now();
+      otherInfoCache[key] = res;
+    }).catch(function () {
+      otherInfoCache[key] = { useful: false, checked: false, at: Date.now(), why: [] };
+    }).then(function () {
+      delete otherInfoPending[key];
+      var q = otherInfoQueue[key] || [];
+      delete otherInfoQueue[key];
+      var info = otherInfoCache[key];
+      if (info && !info.useful && !info.checked && q.length) {
+        otherInfoQueue[key] = q;
+        setTimeout(function () { otherInfoStart(q[0].chain, q[0].proj.address || q[0].proj.key, q[0].proj); }, 65000);
+        return;
+      }
+      q.forEach(function (item) {
+        if (info && info.useful) {
+          otherApplyInfo(item.proj, info);
+          pushAlert(item.chain, item.proj, item.n, item.reason);
+        }
+      });
+      try { saveState(); render(); } catch (e) {}
+    });
+    return hit || null;
+  }
+  var otherInfoQueue = {};
+  function otherAlertAllowed(a) {
+    if (!a || a.kind !== 'OTHER') return true;
+    var addr = a.contract;
+    if (!addr || !/^0x[0-9a-fA-F]{40}$/.test(addr)) {
+      // SOL / BTC 的「其他」：只看卡片上已有的网站、推特或项目名
+      var nm = otherUsefulName(String(a.project || '').replace(/（[^）]*）$/, ''));
+      return !!((a.mintSite && String(a.mintSite).indexOf('http') === 0) || (a.twitter && String(a.twitter).indexOf('http') === 0) || nm);
+    }
+    var info = otherInfoStart(a.chain, addr, a);
+    if (!info || !info.useful) return false;
+    otherApplyInfo(a, info);
+    return true;
+  }
+
   function pushAlert(chain, proj, n, reason) {
     if (proj && proj.kind === 'TOKEN' && (proj.honeypot || cachedHoneypot((CHAINS[chain] && CHAINS[chain].chainId), proj.address))) {
       proj.honeypot = true;
       return null;
+    }
+    if (proj && proj.kind === 'OTHER') {
+      var oa = String(proj.address || proj.key || '');
+      if (/^0x[0-9a-fA-F]{40}$/.test(oa)) {
+        var oinfo = otherInfoCache[otherKey(chain, oa)];
+        if (!(oinfo && oinfo.useful)) {
+          var qk = otherKey(chain, oa);
+          if (!otherInfoQueue[qk]) otherInfoQueue[qk] = [];
+          if (!otherInfoQueue[qk].some(function (it) { return it.n === n; })) otherInfoQueue[qk].push({ chain: chain, proj: proj, n: n, reason: reason });
+          otherInfoStart(chain, oa, proj);
+          return null;
+        }
+        otherApplyInfo(proj, oinfo);
+      } else if (!otherAlertAllowed({ kind: 'OTHER', chain: chain, contract: oa, project: proj.name, mintSite: proj.mintSite, twitter: proj.twitter })) {
+        return null;
+      }
     }
     var title = (KIND_LABEL[proj.kind] || proj.kind) + ' · 第' + n + '次报警';
     var alert = {
@@ -3475,6 +3729,7 @@
     var items = liveAlerts.concat(serverAlerts).filter(function (a) {
       if (!(a.chain === k && a.graded && a.alertN >= 1 && a.title !== 'gas异常')) return false;
       if (a.kind === 'TOKEN' && a.contract && cachedHoneypot((CHAINS[k] && CHAINS[k].chainId), a.contract)) return false;
+      if (!otherAlertAllowed(a)) return false;
       return true;
     });
     // de-dupe by chain+contract+alertN preferring live
